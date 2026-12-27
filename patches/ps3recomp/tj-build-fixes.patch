@@ -848,3 +848,83 @@ index 07a26c8b..2a6373f9 100644
                      break;
                  }
                  u32 i = s_fifo_packet.next_index;
+diff --git a/runtime/ppu/ppu_fs.cpp b/runtime/ppu/ppu_fs.cpp
+index 60be573c..bdb5d66b 100644
+--- a/runtime/ppu/ppu_fs.cpp
++++ b/runtime/ppu/ppu_fs.cpp
+@@ -255,6 +255,7 @@ extern "C" int ppu_fs_guest_to_host(const char* guest, char* out, size_t cap)
+ #define FS_MAX 256
+ static FILE* g_files[FS_MAX];
+ static uint8_t g_fd_usm[FS_MAX];   /* 1 if this fd is an open .usm movie (read tracker) */
++static uint8_t g_fd_writable[FS_MAX];   /* 1 if the fd was opened for writing */
+ static DIR*  g_dirs[FS_MAX];
+ static char  g_dir_path[FS_MAX][1024];   /* host path per open dir (for readdir stat) */
+ static uint8_t g_npdrm_klicense[16];
+@@ -357,6 +358,7 @@ static void cellFsOpen(ppu_context* ctx)
+     if (fd < 0) { fclose(f); ctx->gpr[3] = (uint64_t)(int64_t)CELL_FS_EIO; return; }
+     if (fd_ptr) vm_write32(fd_ptr, (uint32_t)fd);
+     g_fd_usm[fd] = (strstr(gpath, ".usm") != nullptr) ? 1 : 0;
++    g_fd_writable[fd] = (acc != CELL_FS_O_RDONLY) ? 1 : 0;
+     fprintf(stderr, "[fs] open '%s' -> fd %d\n", gpath, fd);
+     if (getenv("YDKJ_USMBT") && strstr(gpath, ".usm")) {
+         /* Resolve to GUEST functions (raw host RVAs are useless here): this tells us
+@@ -428,6 +430,7 @@ static void cellFsSdataOpen(ppu_context* ctx)
+         rewind(tf);
+         int fd = fd_alloc_file(tf);
+         if (fd < 0) { fclose(tf); ctx->gpr[3] = (uint64_t)(int64_t)CELL_FS_EIO; return; }
++        g_fd_writable[fd] = 0;
+         if (fd_ptr) vm_write32(fd_ptr, (uint32_t)fd);
+         fprintf(stderr, "[fs] SdataOpen '%s' -> fd %d (NPD decrypted, 0x%zX bytes, magic '%c%c%c%c')\n",
+                 gpath, fd, dec_sz,
+@@ -438,6 +441,7 @@ static void cellFsSdataOpen(ppu_context* ctx)
+     }
+     int fd = fd_alloc_file(f);
+     if (fd < 0) { fclose(f); ctx->gpr[3] = (uint64_t)(int64_t)CELL_FS_EIO; return; }
++    g_fd_writable[fd] = 0;
+     if (fd_ptr) vm_write32(fd_ptr, (uint32_t)fd);
+     fprintf(stderr, "[fs] SdataOpen '%s' -> fd %d (magic %c%c%c%c)\n", gpath, fd,
+             magic[0]?magic[0]:'?', magic[1]?magic[1]:'?', magic[2]?magic[2]:'?', magic[3]?magic[3]:'?');
+@@ -455,6 +459,7 @@ static void cellFsClose(ppu_context* ctx)
+         fprintf(stderr, "[USMRD] CLOSE usm fd=%d\n", fd);
+     FILE* file = g_files[fd];
+     g_files[fd] = nullptr;
++    g_fd_writable[fd] = 0;
+     g_fd_usm[fd] = 0;
+     ctx->gpr[3] = fclose(file) == 0 ? CELL_OK : fs_errno_error(errno);
+ }
+@@ -832,6 +837,13 @@ static void cellFsFsync(ppu_context* ctx)
+         ctx->gpr[3] = fs_error(CELL_EBADF);
+         return;
+     }
++    /* Read-only streams have nothing to flush. Windows _commit() rejects a
++     * read-only descriptor with EBADF, while fsync on one succeeds on the PS3
++     * (and POSIX); the title fsyncs files it only read before closing them. */
++    if (!g_fd_writable[fd]) {
++        ctx->gpr[3] = CELL_OK;
++        return;
++    }
+     if (fflush(g_files[fd]) != 0) {
+         ctx->gpr[3] = fs_errno_error(errno);
+         return;
+diff --git a/runtime/syscalls/sys_fs.c b/runtime/syscalls/sys_fs.c
+index 44e0abf8..daae813c 100644
+--- a/runtime/syscalls/sys_fs.c
++++ b/runtime/syscalls/sys_fs.c
+@@ -1117,9 +1117,16 @@ int64_t sys_fs_fsync(ppu_context* ctx)
+         return (int64_t)(int32_t)CELL_EBADF;
+ 
+     sys_fs_fd_info* f = &g_sys_fs_fds[slot];
+-    if (!f->active || !f->fp || !(f->flags & CELL_FS_O_ACCMODE))
++    if (!f->active || !f->fp)
+         return (int64_t)(int32_t)CELL_EBADF;
+ 
++    /* Read-only streams have nothing to flush. Windows _commit() rejects
++     * a read-only descriptor with EBADF while fsync on one succeeds on
++     * the PS3 (and POSIX); titles fsync files they only read before
++     * closing them. */
++    if (!(f->flags & CELL_FS_O_ACCMODE))
++        return CELL_OK;
++
+     errno = 0;
+     if (fflush(f->fp) != 0)
+         return sys_fs_host_error(errno);
