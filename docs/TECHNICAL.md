@@ -3,8 +3,14 @@
 ## Game Information
 
 - **Title:** Tokyo Jungle
-- **Game IDs:** NPUA80523 (NA), BCAS20219 (JP), NPEA00421 (EU)
-- **Content ID:** UP9000-NPUA80523_00-TOKYOJUNGLE00001
+- **Game IDs:** NPUA80523 (NA), NPHA80203 / BCAS20233 (Asia), BCAS20219 (JP), NPEA00421 (EU)
+- **Content ID:** UP9000-NPUA80523_00-TOKYOJUNGLE00001 (NA) / HP9000-NPHA80203_00-TOKYOJUNGLE00001 (Asia)
+- **Supported releases:** NA PSN and the Asian disc/PSN data. `config/regions.json` holds each
+  release's ELF hashes, section bounds, SPU image offsets, post-lift hook addresses and TOC
+  pointers; `scripts/tj_region.py` picks it from `input/EBOOT.ELF` and writes
+  `src/tj_region_config.h`. The Asian disc (`BCAS20233`, `APP_VER 01.00`, `lang/CH` + `lang/KO`,
+  `region/ASIA`) keeps its HDD game-data directory under `NPHA80203`; the runtime maps both title
+  ids of the region onto the extracted folder so the disc-install flow is skipped.
 - **Developer:** Crispy's / Japan Studio
 - **Engine:** Unknown / proprietary
 - **Native Resolution:** 720p (1280x720)

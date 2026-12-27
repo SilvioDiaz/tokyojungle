@@ -20,18 +20,23 @@ from your own copy, and this fork makes that a double-click.
 ## Quick start
 
 You need Windows 10/11 (64-bit), about 10 GB free, and **your own copy** of Tokyo Jungle
-(NA, `NPUA80523`) with its license file.
+(North American PSN `NPUA80523`, Asian PSN `NPHA80203`, or Asian disc `BCAS20233`) with its
+license file when the release needs one.
 
-1. Make a new folder and put these three things in it:
+1. Make a new folder and put these things in it:
 
    ```
    📁 My Tokyo Jungle
    ├── BUILD.bat                                   ← from the Releases page
-   ├── 📁 NPUA80523                                ← your extracted game (any name)
+   ├── 📁 NPUA80523 (or NPHA80203 / PS3_GAME)      ← your extracted game (any name)
    │   ├── PARAM.SFO
    │   └── 📁 USRDIR  (EBOOT.BIN, data\ ...)
-   └── UP9000-NPUA80523_00-TOKYOJUNGLE00001.rap    ← your license
+   └── UP9000-NPUA80523_00-TOKYOJUNGLE00001.rap    ← NA license (not needed for the Asian disc EBOOT)
    ```
+
+   A folder holding a `PS3_GAME` subfolder (an ISO extraction) is accepted too. The region is
+   detected from `PARAM.SFO`; Asian releases use `NPHA80203`/`BCAS20233` (Chinese + Korean data)
+   and their `EBOOT.BIN` decrypts through RPCS3 without a `.rap`.
 
 2. Double-click **`BUILD.bat`** and wait. The first build takes **30–60 minutes**.
 3. Open **`TokyoJungle.exe`**, pick the resolution and window mode, and play.
@@ -125,7 +130,8 @@ finishes first.
 | `BUILD.bat` stops with an error | Read the last lines of `build.log`. Run `BUILD.bat` again after fixing it; finished steps are skipped. |
 | "nenhuma pasta com USRDIR\EBOOT.BIN" | The game folder must sit **directly** in the same folder as `BUILD.bat`. |
 | "o RPCS3 nao descriptografou o EBOOT" | The `.rap` isn't this game's license (`UP9000-NPUA80523_00-TOKYOJUNGLE00001`). |
-| "EBOOT descriptografado diferente do esperado" | A different game version; only the NA release (`NPUA80523`, v1.00) is supported. |
+| "EBOOT descriptografado diferente do esperado" | A different game version; supported: NA PSN (`NPUA80523`), Asian PSN (`NPHA80203`), Asian disc (`BCAS20233`). |
+| Chinese/Korean text shows boxes or is missing | The game asks Windows for a CJK face (`msyh.ttc`, `msjh.ttc`, `simsun.ttc`, `malgun.ttf` are tried). Set `TJ_FONT_FILE` to a `.ttf`/`.ttc` path, and `TJ_SYSTEM_LANG` to `cht`/`chs`/`ko`/`jp`/`en` (or a numeric `CELL_SYSUTIL_LANG_*`), or put `system_lang=` / `font=` under `[game]` in `launcher.ini`. |
 | Movies are skipped | `engine\ffmpeg.exe` is missing; run `BUILD.bat` again. |
 | The controller does nothing | Click the game window once (input only goes to the focused window). |
 | Anything else | Logs of the last session are in `logs\stdout.log` and `logs\stderr.log`. |
@@ -169,6 +175,8 @@ program; the PS3's operating system, graphics, sound and input are reimplemented
 Building from the original instructions failed on a clean machine, because the port was made with
 newer ps3recomp tools and steps than the README listed. This fork scripts all of it:
 
+- `patches/ps3recomp/tj-asia.patch`: CJK font fallback (`TJ_FONT_FILE`, Chinese/Korean faces
+  before the Latin/Japanese fallbacks) for the Asian release.
 - `patches/ps3recomp/tj-build-fixes.patch`: ps3recomp fixes from after the pinned commit —
   the find_functions call-target pass; the SPU lifter's `bi $rN` classification, non-r0 link
   returns and `orbi`/`xorhi`/`xorbi` decoding (without it the player model renders as a spike);
@@ -229,8 +237,21 @@ More: [docs/TESTING.md](docs/TESTING.md) (play-test log), [docs/HISTORY-2026-09.
 | Region | ID | Format | Supported |
 |--------|----|--------|-----------|
 | NA (Digital) | NPUA80523 | PSN | **Yes (tested)** |
+| Asia (Digital) | NPHA80203 | PSN | **Yes (tested: title, menus, Survival intro, saves)** |
+| Asia (Disc) | BCAS20233 | Blu-ray | **Yes (tested: same data as NPHA80203, boots without installing)** |
 | JP (Disc) | BCAS20219 | Blu-ray | No |
 | EU (Digital) | NPEA00421 | PSN | No |
+
+Region-specific addresses, section bounds, SPU image offsets and hash identities live in
+[config/regions.json](config/regions.json); the pipeline picks the region from the decrypted
+`input/EBOOT.ELF` and writes `src/tj_region_config.h` for the runtime.
+
+Asian notes: the disc SELF needs no `.rap`, and no game-data install is required — the runtime
+maps the disc (`/dev_bdvd/PS3_GAME`) and the HDD game-data directory (`/dev_hdd0/game/NPHA80203`,
+`/dev_hdd0/game/BCAS20233`) onto the extracted folder. The Asian build defaults to Traditional
+Chinese text (`lang/CH`) with a CJK system font (Microsoft YaHei, then SimSun/other CJK faces);
+`TJ_SYSTEM_LANG=ko|en|jp|chs` or `system_lang=` under `[game]` in `launcher.ini` switches the
+language, and `TJ_FONT_FILE` or `font=` picks another font face.
 
 ## Credits and legal
 
