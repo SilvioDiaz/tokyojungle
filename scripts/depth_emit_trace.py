@@ -1,9 +1,17 @@
 """Insert one read-only depth-command provenance hook without re-encoding PPU code."""
 from pathlib import Path
 import argparse
+import sys
 
-SIGNATURE = b"void func_001F9828(ppu_context* ctx) {"
-SEAM = b"        vm_write32(ctx->gpr[9] + 0x0, ctx->gpr[0]);\nloc_001F9878:"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import tj_region  # noqa: E402
+
+_REGION = tj_region.select_region(required=False)
+_DEPTH_FUNC = tj_region.translate_hex(_REGION, "001F9828")
+_DEPTH_LABEL = tj_region.translate_hex(_REGION, "001F9878")
+SIGNATURE = ("void func_%s(ppu_context* ctx) {" % _DEPTH_FUNC).encode()
+SEAM = ("        vm_write32(ctx->gpr[9] + 0x0, ctx->gpr[0]);\nloc_%s:" %
+        _DEPTH_LABEL).encode()
 HOOK = (
     b"        /* tj-depth-mask-emit-trace */\n"
     b"        extern void tj_depth_mask_emit_trace(ppu_context*, uint32_t, uint32_t, uint32_t);\n"
@@ -25,7 +33,8 @@ def patched_bytes(data):
     body = data[start:end]
     seam = SEAM.replace(b"\n", newline)
     hook = HOOK.replace(b"\n", newline)
-    replacement = seam.replace(b"loc_001F9878:", hook + b"loc_001F9878:")
+    label = ("loc_%s:" % _DEPTH_LABEL).encode()
+    replacement = seam.replace(label, hook + label)
     if replacement in body:
         return data
     if b"tj-depth-mask-emit-trace" in body or body.count(seam) != 1:

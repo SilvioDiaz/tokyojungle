@@ -18,6 +18,7 @@
  * to support them; each one removed is real CRT code that starts running.
  */
 #include "recomp_bridge.h"
+#include "tj_region_config.h"
 #include "ps3emu/guest_call.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -72,7 +73,7 @@ void tj_depth_mask_emit_trace(ppu_context* ctx, uint32_t header_ea,
         "[TJ-DEPTH-EMIT] phase=%ld tid=%u lr=%08X header=%08X value=%08X context=%08X\n",
         phase, ctx->thread_id, caller, header_ea, value, (uint32_t)ctx->gpr[31]);
     static thread_local bool owner_logged = false;
-    if (phase == 2 && caller == 0x0019AD2Cu && !owner_logged) {
+    if (phase == 2 && caller == TJ_DEPTH_OWNER_CALLER && !owner_logged) {
         owner_logged = true;
         uint32_t sp = (uint32_t)ctx->gpr[1];
         fprintf(stderr, "[TJ-DEPTH-OWNER] header=%08X", header_ea);
@@ -505,17 +506,17 @@ void tj_title_menu_state_trace(ppu_context* ctx, uint32_t menu_ea,
     static const bool trace_state = getenv("TJ_TITLE_STATE") != nullptr;
     static const bool title_gate = getenv("TJ_TITLE_GATE") != nullptr;
     if (trace_state && ctx && ctx->thread_id != 1 &&
-        (uint32_t)ctx->lr == 0x001F10E8u) {
+        (uint32_t)ctx->lr == TJ_TITLE_ACTOR_LR) {
         static thread_local unsigned rejected_actor_hits = 0;
         if (rejected_actor_hits++ < 2)
             fprintf(stderr, "[TJ-TITLE-ACTOR] ignored tid=%llu menu=%08X result=%08X\n",
                     (unsigned long long)ctx->thread_id, menu_ea, result);
     }
     if ((!trace_state && !title_gate) || !ctx || ctx->thread_id != 1 ||
-        (uint32_t)ctx->lr != 0x001F10E8u) return;
+        (uint32_t)ctx->lr != TJ_TITLE_ACTOR_LR) return;
 
     const uint32_t toc = (uint32_t)ctx->gpr[2];
-    if (!toc || !menu_ea || menu_ea != vm_read32(toc + 0x135C)) return;
+    if (!toc || !menu_ea || menu_ea != vm_read32(toc + TJ_SCENE_TITLE_MENU_TOC_OFF)) return;
 
     struct snapshot {
         uint32_t result;
@@ -635,7 +636,7 @@ void tj_title_ready_input_poll(ppu_context* ctx, uint32_t menu_ea,
     }
 
     const uint32_t toc = (uint32_t)ctx->gpr[2];
-    if (!toc || menu_ea != vm_read32(toc + 0x135C) ||
+    if (!toc || menu_ea != vm_read32(toc + TJ_SCENE_TITLE_MENU_TOC_OFF) ||
         tj_title_gate_current_scene_ea == 0 ||
         tj_title_gate_current_scene_ea != tj_title_gate_evidence_scene_ea ||
         tj_title_gate_idle_menu_ea != menu_ea ||
@@ -699,22 +700,23 @@ static int tj_title_save_probe_request(const char* mode, const char* root)
     if (!mode || strcmp(mode, "1") != 0) return 0;
     if (!tj_title_save_probe_root_allowed(root)) return -1;
     if (!g_ps3_guest_caller) return -2;
-    if (vm_read32(0x0034C210) != 0x001AC41C ||
-        vm_read32(0x0034C214) != 0x00359220 ||
-        vm_read32(0x003591F8) != 0x0034C248 ||
-        vm_read32(0x0034C248) != 0x001ACEB8 ||
-        vm_read32(0x0034C24C) != 0x00359220) return -3;
+    if (vm_read32(TJ_SAVE_PROBE_STARTER_OPD) != TJ_SAVE_PROBE_STARTER_CODE ||
+        vm_read32(TJ_SAVE_PROBE_STARTER_OPD + 4) != TJ_REGION_TOC ||
+        vm_read32(TJ_SAVE_PROBE_STARTER_LINK_EA) != TJ_SAVE_PROBE_WORKER_OPD ||
+        vm_read32(TJ_SAVE_PROBE_WORKER_OPD) != TJ_SAVE_PROBE_WORKER_CODE ||
+        vm_read32(TJ_SAVE_PROBE_WORKER_OPD + 4) != TJ_REGION_TOC) return -3;
     char payload[1200];
-    int n = snprintf(payload, sizeof(payload), "%s/NPUA80523-AUTO-/SYS-DATA", root);
+    int n = snprintf(payload, sizeof(payload), "%s/%s/SYS-DATA",
+                     root, TJ_REGION_SAVEDATA_PREFIX);
     if (n < 0 || n >= (int)sizeof(payload) ||
         GetFileAttributesA(payload) != INVALID_FILE_ATTRIBUTES) return -4;
     /* The save worker serializes memory; it does not initialize a profile.
      * Refuse the pre-new-game zero blob. Original initializer001AE2C4 sets
      * bit2 for the two starter animals at savedata offsets128 and12C. */
-    if (vm_read32(0x0035925C) != 0x00BCC1E0 ||
-        !(vm_read8(0x00BCC308) & 4) ||
-        !(vm_read8(0x00BCC30C) & 4)) return -5;
-    ps3_invoke_guest(0x0034C210, 1, 0, 0, 0, 0, 0, 0, 0);
+    if (vm_read32(TJ_SAVE_PROBE_PROFILE_LINK_EA) != TJ_SAVE_PROBE_PROFILE_OBJECT ||
+        !(vm_read8(TJ_SAVE_PROBE_PROFILE_FLAG0) & 4) ||
+        !(vm_read8(TJ_SAVE_PROBE_PROFILE_FLAG1) & 4)) return -5;
+    ps3_invoke_guest(TJ_SAVE_PROBE_STARTER_OPD, 1, 0, 0, 0, 0, 0, 0, 0);
     return 1;
 }
 
@@ -749,12 +751,13 @@ void tj_main_menu_ready_input_poll(ppu_context* ctx, uint32_t menu_ea,
     }
 
     const uint32_t toc = (uint32_t)ctx->gpr[2];
-    const uint32_t confirm_map_ea = toc ? vm_read32(toc + 0x8CC) : 0;
+    const uint32_t confirm_map_ea = toc ? vm_read32(toc + TJ_TITLE_CONFIRM_MAP_TOC_OFF) : 0;
     const int32_t confirm_offset = confirm_map_ea ?
         (int32_t)vm_read32(confirm_map_ea) : 0;
     const uint32_t confirm_input_ea =
         input_ea + (uint32_t)confirm_offset;
-    if (!toc || !confirm_map_ea || menu_ea != vm_read32(toc + 0x135C) ||
+    if (!toc || !confirm_map_ea ||
+        menu_ea != vm_read32(toc + TJ_SCENE_TITLE_MENU_TOC_OFF) ||
         tj_title_gate_current_scene_ea == 0 ||
         tj_title_gate_current_scene_ea != tj_title_gate_evidence_scene_ea ||
         tj_title_gate_title_ready_menu_ea != menu_ea ||
@@ -793,8 +796,9 @@ void tj_main_menu_ready_input_poll(ppu_context* ctx, uint32_t menu_ea,
         int probe = tj_title_save_probe_request(getenv("TJ_TITLE_SAVE_PROBE"),
                                                 getenv("PS3_SAVEDATA_ROOT"));
         if (probe) {
-            fprintf(stderr, "[TJ-SAVEDATA-PROBE] state=%s result=%d starter=0034C210 arg=1\n",
-                    probe == 1 ? "REQUESTED" : "REFUSED", probe);
+            fprintf(stderr, "[TJ-SAVEDATA-PROBE] state=%s result=%d starter=%08X arg=1\n",
+                    probe == 1 ? "REQUESTED" : "REFUSED", probe,
+                    (unsigned)TJ_SAVE_PROBE_STARTER_OPD);
             fflush(stderr);
         }
     }
@@ -906,7 +910,7 @@ void tj_geometry_producer_trace(ppu_context* ctx, uint32_t site)
                 model, palette, source, bones, vm_read8(model + 0x180));
             fprintf(stderr, " mode18c=%u flags190=%08X guest_pass=%d",
                 vm_read32(model + 0x18C), vm_read32(model + 0x190),
-                ctx->lr == 0x00089704 ? (int)ctx->gpr[21] : -1);
+                ctx->lr == TJ_GEOMETRY_LR ? (int)ctx->gpr[21] : -1);
             if (phase == 2 && bones > 0 && bones <= 256) {
                 const char* dir = getenv("TJ_GEOMETRY_STAGE_TRACE");
                 const uint32_t size = bones * 48;
@@ -989,10 +993,10 @@ void tj_survival_scene_state_trace(ppu_context* ctx, uint32_t scene_ea,
     } now = {};
 
     const uint32_t toc = (uint32_t)ctx->gpr[2];
-    const uint32_t p1308 = vm_read32(toc + 0x1308);
-    const uint32_t p1324 = vm_read32(toc + 0x1324);
-    const uint32_t p1328 = vm_read32(toc + 0x1328);
-    const uint32_t p1378 = vm_read32(toc + 0x1378);
+    const uint32_t p1308 = vm_read32(toc + TJ_SCENE_GATE_TOC_0);
+    const uint32_t p1324 = vm_read32(toc + TJ_SCENE_GATE_TOC_1);
+    const uint32_t p1328 = vm_read32(toc + TJ_SCENE_GATE_TOC_2);
+    const uint32_t p1378 = vm_read32(toc + TJ_SCENE_GATE_TOC_3);
 
     now.mode = vm_read32(scene_ea + 0x490);
     now.prior_mode = vm_read32(scene_ea + 0x494);
@@ -1121,7 +1125,7 @@ void tj_survival_fade_state_trace(ppu_context* ctx, uint32_t fade_ea,
     } now = {};
 
     const uint32_t toc = (uint32_t)ctx->gpr[2];
-    const uint32_t gfx_ea = vm_read32(toc - 0xC80u);
+    const uint32_t gfx_ea = vm_read32(toc + TJ_FADE_GFX_TOC_OFF);
     now.result = (uint32_t)ctx->gpr[3];
     now.gfx_flags = gfx_ea ? vm_read32(gfx_ea + 0x08) : 0xFFFFFFFFu;
     now.queue_head = gfx_ea ? vm_read32(gfx_ea + 0x6C8) : 0xFFFFFFFFu;

@@ -21,13 +21,17 @@ corrected source rewrites the same values.
 import re, struct, sys
 
 import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import tj_region
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'ps3recomp', 'tools'))
 from nid_database import get_default_db
 
 ELF = 'input/EBOOT.ELF'
 SRC = 'src/hle_imports.h'
 DESC_MAGIC = 0x2C000001
+# Defaults for the NA release; main() replaces both from config/regions.json.
 NAME_LO, NAME_HI = 0x0025FD20, 0x0025FE9C
+DESCRIPTOR_RANGES = ((0x00010000, 0x00336268), (0x00340000, 0x003BED80))
 
 # HLE_ADDR_<suffix> -> the library function it implements.
 HANDLERS = {
@@ -107,6 +111,14 @@ def load_segments(d):
 
 
 def main():
+    global NAME_LO, NAME_HI, DESCRIPTOR_RANGES
+    region = tj_region.select_region()
+    NAME_LO, NAME_HI = (int(x, 16) for x in region['name_table'])
+    DESCRIPTOR_RANGES = tuple((int(a, 16), int(b, 16))
+                              for a, b in region['descriptor_ranges'])
+    tj_region.write_header(region)
+    print("region: %s (import name table %08X..%08X)"
+          % (region['key'], NAME_LO, NAME_HI))
     d = open(ELF, 'rb').read()
     segs = load_segments(d)
 
@@ -137,7 +149,7 @@ def main():
     descs = 0
     # The descriptors sit in the read-only (code) segment, alongside the module
     # name table, not in .data.
-    for lo, hi in ((0x00010000, 0x00336268), (0x00340000, 0x003BED80)):
+    for lo, hi in DESCRIPTOR_RANGES:
         va = lo
         while va < hi - 0x2C:
             if rd32(va) != DESC_MAGIC or not (NAME_LO <= rd32(va + 0x10) < NAME_HI):

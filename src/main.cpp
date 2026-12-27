@@ -52,6 +52,7 @@ extern "C" s32 sceNpBasicGetFriendListEntryCount(u32* count);
 #include "lv2_syscall_table.h"
 #include "sys_ppu_thread.h"
 #include "recomp_bridge.h"
+#include "tj_region_config.h"
 #include "ps3emu/guest_call.h"
 #include "tj_pamf_media.h"
 #include "../../ps3recomp/runtime/prx/prx_loader.h"
@@ -755,10 +756,10 @@ static void tj_cellSailCompleteStoppedPlayback(uint32_t player_ea,
 
     /* The real graphics-adapter path marks the loading fade complete after
      * it consumes the final decoded frame. This bridge needs the same guest
-     * completion state once no further frames can arrive. The USA ELF's fixed
-     * TOC owns the fade singleton pointer at +0x1328. */
-    constexpr uint32_t tj_toc_ea = 0x00359220u;
-    const uint32_t fade_ea = vm_read32(tj_toc_ea + 0x1328u);
+     * completion state once no further frames can arrive. The region's fixed
+     * TOC owns the fade singleton pointer at TJ_FADE_SINGLETON_TOC_OFF. */
+    constexpr uint32_t tj_toc_ea = TJ_REGION_TOC;
+    const uint32_t fade_ea = vm_read32(tj_toc_ea + TJ_FADE_SINGLETON_TOC_OFF);
     if (fade_ea) {
         const uint8_t old_done = vm_read8(fade_ea + 0x2Cu);
         vm_write8(fade_ea + 0x2Cu, 1);
@@ -794,7 +795,7 @@ static int64_t tj_sys_ppu_thread_join(ppu_context* ctx)
      * 001EFC5C return hook, so their movies otherwise wait forever after EOS.
      * Observe successful completion of the real join; unrelated joins and
      * failed waits must not release the movie/loader completion latch. */
-    const bool scene_loader_join = ctx->lr == 0x001F0EBCu;
+    const bool scene_loader_join = ctx->lr == TJ_SCENE_JOIN_LR;
     const int64_t result = sys_ppu_thread_join(ctx);
     if (result == CELL_OK && scene_loader_join)
         tj_cellSailCompleteNoMediaAfterLoad();
@@ -2383,6 +2384,56 @@ static void tj_hleReturnOk(ppu_context* ctx)
     ctx->gpr[3] = CELL_OK;
 }
 
+/* TJ_SYSTEM_LANG selects the system language cellSysutil reports (the game
+ * picks its data/lang/<XX> files from CELL_SYSUTIL_SYSTEMPARAM_ID_LANG).
+ * Accepts jp/ja, en/us, ko, zh/cht (Traditional Chinese) or chs/cn
+ * (Simplified Chinese), or the raw CELL_SYSUTIL_LANG_* integer. */
+static int tj_parse_system_lang(const char* value)
+{
+    if (!value || !*value) return -1;
+    char lower[32];
+    size_t n = 0;
+    while (value[n] && n + 1 < sizeof(lower)) {
+        char c = value[n];
+        lower[n] = (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a') : c;
+        ++n;
+    }
+    lower[n] = 0;
+    if (lower[0] >= '0' && lower[0] <= '9') {
+        char* end = nullptr;
+        long v = strtol(lower, &end, 0);
+        if (end && *end == 0 && v >= 0 && v <= 0xFFFF) return (int)v;
+    }
+    if (strcmp(lower, "jp") == 0 || strcmp(lower, "ja") == 0 ||
+        strcmp(lower, "japanese") == 0) return 0;
+    if (strcmp(lower, "en") == 0 || strcmp(lower, "us") == 0 ||
+        strcmp(lower, "english") == 0 || strcmp(lower, "english_us") == 0) return 1;
+    if (strcmp(lower, "ko") == 0 || strcmp(lower, "korean") == 0) return 9;
+    if (strcmp(lower, "cht") == 0 || strcmp(lower, "tw") == 0 ||
+        strcmp(lower, "zh") == 0 || strcmp(lower, "chinese_t") == 0 ||
+        strcmp(lower, "traditional") == 0) return 10;
+    if (strcmp(lower, "chs") == 0 || strcmp(lower, "cn") == 0 ||
+        strcmp(lower, "chinese_s") == 0 || strcmp(lower, "simplified") == 0) return 11;
+    return -1;
+}
+
+static void tj_cellSysutilGetSystemParamInt(ppu_context* ctx)
+{
+    const int32_t id = (int32_t)ctx->gpr[3];
+    const uint32_t out_ea = (uint32_t)ctx->gpr[4];
+    if (id == CELL_SYSUTIL_SYSTEMPARAM_ID_LANG) {
+        static int configured = -2;
+        if (configured == -2) configured = tj_parse_system_lang(getenv("TJ_SYSTEM_LANG"));
+        if (configured >= 0) {
+            if (out_ea) vm_write32(out_ea, (uint32_t)configured);
+            ctx->gpr[3] = CELL_OK;
+            return;
+        }
+    }
+    const int32_t rc = cellSysutilGetSystemParamInt(id, (s32*)(uintptr_t)out_ea);
+    ctx->gpr[3] = (uint64_t)(int64_t)rc;
+}
+
 /* sys_prx_register_library receives a guest descriptor, never a host pointer.
  * Keep the small accepted-library table host-owned: title PRXs may disappear
  * after registration, and unknown-but-well-formed libraries still succeed. */
@@ -2876,6 +2927,31 @@ int main(int argc, char* argv[])
     setvbuf(stdout, NULL, _IONBF, 0);
     setvbuf(stderr, NULL, _IONBF, 0);
 
+    /* Region defaults for the HLE system language and the font face used for
+     * CJK text; both can be overridden from the environment/launcher. */
+    {
+        const char* lang = getenv("TJ_SYSTEM_LANG");
+        if (!lang || !*lang) {
+#ifdef _WIN32
+            char value[16];
+            snprintf(value, sizeof(value), "%d", TJ_REGION_DEFAULT_LANG);
+            _putenv_s("TJ_SYSTEM_LANG", value);
+#else
+            char value[16];
+            snprintf(value, sizeof(value), "%d", TJ_REGION_DEFAULT_LANG);
+            setenv("TJ_SYSTEM_LANG", value, 0);
+#endif
+        }
+        const char* font = getenv("TJ_FONT_FILE");
+        if (!font || !*font) {
+#ifdef _WIN32
+            _putenv_s("TJ_FONT_FILE", TJ_REGION_DEFAULT_FONT);
+#else
+            setenv("TJ_FONT_FILE", TJ_REGION_DEFAULT_FONT, 0);
+#endif
+        }
+    }
+
 #ifdef _WIN32
     if (getenv("TJ_THREAD_CRASH_TRACE")) {
         void* handler = AddVectoredExceptionHandler(1, tj_vectored_crash_logger);
@@ -2975,9 +3051,40 @@ int main(int argc, char* argv[])
          * mapping sent those to the default gamedata/dev_bdvd/ prefix, where
          * nothing exists. */
         cellfs_add_path_mapping("/dev_bdvd/PS3_GAME/", "");
-        cellfs_add_path_mapping("/dev_hdd0/game/NPUA80523/", "");
+        {
+            static const char* const kTitleIds[] = { TJ_REGION_TITLE_ID_LIST };
+            char game_root[64];
+            char aliases[64] = "";
+            for (const char* tid : kTitleIds) {
+                if (!tid || !*tid) continue;
+                snprintf(game_root, sizeof(game_root), "/dev_hdd0/game/%s/", tid);
+                cellfs_add_path_mapping(game_root, "");
+                if (aliases[0])
+                    strncat(aliases, ",", sizeof(aliases) - strlen(aliases) - 1);
+                strncat(aliases, tid, sizeof(aliases) - strlen(aliases) - 1);
+            }
+            /* The disc release checks its HDD game-data directory under the
+             * PSN title id (NPHA80203) while PARAM.SFO says BCAS20233; let the
+             * syscall VFS resolve every title id of the region to the game
+             * root so cellGameDataCheck sees the data as already installed. */
+            if (aliases[0] && !getenv("PS3_HDD_GAME_ALIASES")) {
+#ifdef _WIN32
+                _putenv_s("PS3_HDD_GAME_ALIASES", aliases);
+#else
+                setenv("PS3_HDD_GAME_ALIASES", aliases, 0);
+#endif
+            }
+        }
         cellfs_add_path_mapping("/app_home/", "");
         cellGame_init_from_paramsfo("input/PARAM.SFO");
+        {
+            const char* sfo_tid = cellGame_get_title_id();
+            if (sfo_tid && *sfo_tid) {
+                char game_root[64];
+                snprintf(game_root, sizeof(game_root), "/dev_hdd0/game/%s/", sfo_tid);
+                cellfs_add_path_mapping(game_root, "");
+            }
+        }
         printf("[TJ] VFS root=\"%s\" (package/disc roots configured)\n", vfs);
     }
 
@@ -3033,6 +3140,8 @@ int main(int argc, char* argv[])
     ppu_fs_register();
     ps3_hle_register_ctx(0xCC1633CCu, "l10n_get_converter", tj_l10nGetConverter);
     ps3_hle_register_ctx(0xA298CAD2u, "l10n_convert_str", tj_l10nConvertStr);
+    ps3_hle_register_ctx(0x40E895D3u, "cellSysutilGetSystemParamInt",
+                         tj_cellSysutilGetSystemParamInt);
     ps3_hle_register(0xAD218FAFu, "sceNpDrmIsAvailable", (void*)sceNpDrmIsAvailable);
     ps3_hle_register_ctx(0x7663E368u, "cellAudioOutGetDeviceInfo",
                          tj_cellAudioOutGetDeviceInfo);

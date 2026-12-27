@@ -13,6 +13,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include "tj_region_config.h"
 #include "ppu_thread_exit_signal.h"
 #include "sys_ppu_thread.h"
 
@@ -545,12 +546,15 @@ static void hle_game_content_permit(ppu_context* ctx) {
     // cellGameContentPermit(*contentInfoPath, *usrdirPath)
     uint32_t ci_ea = (uint32_t)ctx->gpr[3];
     uint32_t ud_ea = (uint32_t)ctx->gpr[4];
+    const char* title_id = cellGame_get_title_id();
+    if (!title_id || !*title_id) title_id = TJ_REGION_TITLE_ID;
+    char path[80];
     if (ci_ea) {
-        const char* path = "/dev_hdd0/game/NPUA80523";
+        snprintf(path, sizeof(path), "/dev_hdd0/game/%s", title_id);
         memcpy(vm_base + ci_ea, path, strlen(path) + 1);
     }
     if (ud_ea) {
-        const char* path = "/dev_hdd0/game/NPUA80523/USRDIR";
+        snprintf(path, sizeof(path), "/dev_hdd0/game/%s/USRDIR", title_id);
         memcpy(vm_base + ud_ea, path, strlen(path) + 1);
     }
     ctx->gpr[3] = 0;

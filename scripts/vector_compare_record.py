@@ -12,12 +12,20 @@ import json
 from pathlib import Path
 import re
 import struct
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-MANIFEST = Path(__file__).with_name("vector_compare_record.json")
-ELF_SHA256 = "6d253f6429485b43b816fd6884611377626ee95db5dd9200ea58395c93a0812d"
-EXPECTED = {"==": 423, ">=": 19, ">": 136}
-EXPECTED_RECORD = {"==": 48, ">=": 19, ">": 105}
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import tj_region  # noqa: E402
+
+_REGION = tj_region.select_region(required=False)
+_VECTOR = _REGION["vector_compare"]
+MANIFEST = ROOT / _VECTOR["manifest"]
+ELF_SHA256 = _REGION["elf_sha256"]
+EXPECTED = _VECTOR["expected"]
+EXPECTED_RECORD = _VECTOR["expected_record"]
+SENTINEL_PC = _VECTOR["sentinel"]
+EXPECTED_TOTAL = sum(EXPECTED.values())
 FUNC_RE = re.compile(rb"(?m)^void func_([0-9A-F]{8})\(ppu_context\* ctx\) \{")
 CMP_RE = re.compile(
     rb"(?m)^[ \t]*(?P<body>\{ float a\[4\],b\[4\]; "
@@ -73,22 +81,20 @@ def original_comparisons(elf_path):
             ">IIQQQQQQ", data, phoff + index * entsize)
         if kind == 1 and flags & 1:
             segments.append((address, size, offset))
-    functions = json.loads((ROOT / "generated/EBOOT.functions.json").read_text())
+    # Scan every executable PT_LOAD segment: a few comparisons sit in small
+    # tail fragments outside the function list (find_functions reports them in
+    # the lifted output but not as standalone entries).
     instructions = {}
     opcodes = {198: "==", 454: ">=", 710: ">"}
-    for function in functions:
-        start, end = int(function["start"], 16), int(function["end"], 16)
-        for address, size, offset in segments:
-            if address <= start < end <= address + size:
-                for pc in range(start, end, 4):
-                    word = struct.unpack_from(">I", data, offset + pc - address)[0]
-                    if word >> 26 == 4 and (word & 1023) in opcodes:
-                        instructions[pc] = [opcodes[word & 1023],
-                                            (word >> 21) & 31,
-                                            (word >> 16) & 31,
-                                            (word >> 11) & 31,
-                                            bool(word & 1024)]
-                break
+    for address, size, offset in segments:
+        for pc in range(address, address + size, 4):
+            word = struct.unpack_from(">I", data, offset + pc - address)[0]
+            if word >> 26 == 4 and (word & 1023) in opcodes:
+                instructions[pc] = [opcodes[word & 1023],
+                                    (word >> 21) & 31,
+                                    (word >> 16) & 31,
+                                    (word >> 11) & 31,
+                                    bool(word & 1024)]
     return [(pc, *instructions[pc]) for pc in sorted(instructions)]
 
 
@@ -97,7 +103,7 @@ def make_manifest(files, elf_path):
     function_starts = sorted({int(m[1], 16) for data in sources.values()
                               for m in FUNC_RE.finditer(data)})
     instructions = original_comparisons(elf_path)
-    if len(sites) != len(instructions) or len(sites) != 578:
+    if len(sites) != len(instructions) or len(sites) != EXPECTED_TOTAL:
         raise ValueError("original/generated float compare count mismatch: %d/%d" %
                          (len(instructions), len(sites)))
     entries = []
@@ -125,7 +131,7 @@ def validate_manifest(manifest):
         raise ValueError("vector compare manifest cohort mismatch")
     if dict(collections.Counter(e["signature"][2] for e in entries if e["record"])) != EXPECTED_RECORD:
         raise ValueError("vector compare record cohort mismatch")
-    sentinel = [e for e in entries if e["pc"] == "00133B64"]
+    sentinel = [e for e in entries if e["pc"] == SENTINEL_PC]
     if len(sentinel) != 1 or not sentinel[0]["record"] or sentinel[0]["signature"][2:] != ["==", 0, 0, 28]:
         raise ValueError("FLT_MAX sentinel guard mapping mismatch")
 
@@ -172,15 +178,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--make-manifest", metavar="ELF")
     parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--force", action="store_true",
+                        help="overwrite an existing manifest with --make-manifest")
     args = parser.parse_args()
     files = sorted((ROOT / "generated").glob("ppu_recomp_*.cpp"))
     if args.make_manifest:
-        if MANIFEST.exists():
-            raise ValueError("manifest already exists; refusing overwrite")
+        if MANIFEST.exists() and not args.force:
+            raise ValueError("manifest already exists; refusing overwrite (use --force)")
         manifest = make_manifest(files, args.make_manifest)
         # Derived instruction metadata, not regenerated game source.
         MANIFEST.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-        print("vector compare manifest: 578 mapped, 172 record instructions")
+        print("vector compare manifest: %d mapped, %d record instructions" %
+              (len(manifest["entries"]),
+               sum(1 for e in manifest["entries"] if e["record"])))
     if args.apply:
         print("vector compare record: %d patches" % patch_files(files))
     else:

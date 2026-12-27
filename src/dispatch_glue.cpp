@@ -25,6 +25,7 @@
 
 #include "ppu_context.h"
 #include "recomp_bridge.h"
+#include "tj_region_config.h"
 #include "ppu_thread_exit_signal.h"
 #include "guest_world_rendezvous.h"
 #include "vm.h"
@@ -161,7 +162,7 @@ static void tj_guest_caller(uint32_t opd_addr,
     ppu_context_init(&cb_ctx);
     ppu_set_stack(&cb_ctx, stack_lease.base, 0x10000);
     cb_ctx.cia    = func;
-    cb_ctx.gpr[2] = toc ? toc : 0x00359220; /* TJ TOC */
+    cb_ctx.gpr[2] = toc ? toc : TJ_REGION_TOC; /* TJ TOC */
     cb_ctx.gpr[3] = a0;
     cb_ctx.gpr[4] = a1;
     cb_ctx.gpr[5] = a2;
@@ -183,8 +184,8 @@ static void tj_guest_caller(uint32_t opd_addr,
     /* Bounded title-start evidence; does not alter callback or input policy. */
     static const bool trace_title_callbacks = std::getenv("TJ_TITLE_STATE") != nullptr;
     static thread_local unsigned title_callback_hits = 0;
-    if (trace_title_callbacks && func == 0x001F2D3Cu && title_callback_hits++ < 2) {
-        const uint32_t holder = vm_read32((uint32_t)cb_ctx.gpr[2] + 0x1550);
+    if (trace_title_callbacks && func == TJ_TITLE_CALLBACK_FUNC && title_callback_hits++ < 2) {
+        const uint32_t holder = vm_read32((uint32_t)cb_ctx.gpr[2] + TJ_TITLE_CALLBACK_HOLDER_TOC_OFF);
         const uint32_t object = holder ? vm_read32(holder) : 0;
         const uint32_t vtable = object ? vm_read32(object) : 0;
         const uint32_t target = vtable ? vm_read32(vtable + 0x24) : 0;
@@ -255,9 +256,9 @@ extern "C" uint8_t* vm_base;
 enum {
     TJ_PHYSICS_STACK_BASE = 0xD0000000u,
     TJ_PHYSICS_STACK_END = 0xD0100000u,
-    TJ_PHYSICS_OUTER_RETURN_LR = 0x0011E1B0u,
-    TJ_PHYSICS_OUTER_FUNC = 0x0011C56Cu,
-    TJ_PHYSICS_OUTER_ALT_FUNC = 0x0014BA68u,
+    TJ_PHYSICS_OUTER_RETURN_LR = TJ_REGION_PHYSICS_RETURN_LR,
+    TJ_PHYSICS_OUTER_FUNC = TJ_REGION_PHYSICS_OUTER_FUNC,
+    TJ_PHYSICS_OUTER_ALT_FUNC = TJ_REGION_PHYSICS_OUTER_ALT_FUNC,
 };
 
 struct tj_physics_outer_frame_snapshot {

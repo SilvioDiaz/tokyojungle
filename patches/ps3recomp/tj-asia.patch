@@ -1,0 +1,106 @@
+--- a/libs/font/cellFont.c
++++ b/libs/font/cellFont.c
+@@ -115,24 +115,51 @@
+ static int font_open_system_fallback(FontSlot* slot)
+ {
+     char path[MAX_PATH];
++    path[0] = 0;
++    const char* env_font = getenv("TJ_FONT_FILE");
++    /* CJK first: the Asian release's text needs a face with Chinese/Korean
++     * coverage, while the NA release only uses Latin. */
+     const char* candidates[] = {
+-        "YuGothM.ttc", /* Japanese plus Latin: closest installed composite. */
++        "msyh.ttc",     /* Simplified Chinese + Latin, common on Windows. */
++        "msjh.ttc",     /* Traditional Chinese + Latin. */
++        "simsun.ttc",
++        "simhei.ttf",
++        "malgun.ttf",   /* Korean. */
++        "YuGothM.ttc",  /* Japanese plus Latin: closest installed composite. */
+         "msgothic.ttc",
+         "segoeui.ttf"
+     };
+     FILE* f = NULL;
+ #if defined(_WIN32)
+-    UINT root_len = GetWindowsDirectoryA(path, MAX_PATH);
+-    if (root_len == 0 || root_len >= MAX_PATH - 32) return 0;
+-    for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); ++i) {
+-        int n = snprintf(path + root_len, MAX_PATH - root_len,
+-                         "\\Fonts\\%s", candidates[i]);
+-        if (n <= 0 || (size_t)n >= MAX_PATH - root_len) continue;
+-        f = fopen(path, "rb");
+-        if (f) break;
++    if (env_font && *env_font) {
++        int explicit_path = env_font[0] == '\\' || env_font[0] == '/' ||
++                            strchr(env_font, ':') != NULL;
++        if (explicit_path) {
++            snprintf(path, MAX_PATH, "%s", env_font);
++        } else {
++            UINT root_len = GetWindowsDirectoryA(path, MAX_PATH);
++            if (root_len && root_len < MAX_PATH - 32)
++                snprintf(path + root_len, MAX_PATH - root_len,
++                         "\\Fonts\\%s", env_font);
++        }
++        if (path[0]) f = fopen(path, "rb");
++    }
++    if (!f) {
++        UINT root_len = GetWindowsDirectoryA(path, MAX_PATH);
++        if (root_len == 0 || root_len >= MAX_PATH - 32) return 0;
++        for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); ++i) {
++            int n = snprintf(path + root_len, MAX_PATH - root_len,
++                             "\\Fonts\\%s", candidates[i]);
++            if (n <= 0 || (size_t)n >= MAX_PATH - root_len) continue;
++            f = fopen(path, "rb");
++            if (f) break;
++        }
+     }
+ #endif
+     if (!f) return 0;
++#if defined(_WIN32)
++    printf("[cellFont] system fallback font: %s\n", path);
++#endif
+     if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return 0; }
+     long size = ftell(f);
+     if (size <= 0 || (unsigned long)size > UINT32_MAX ||
+--- a/runtime/ppu/ppu_fs.cpp
++++ b/runtime/ppu/ppu_fs.cpp
+@@ -120,6 +120,30 @@
+ 
+ extern "C" void ps3_vfs_ps3game_fallback(char* path, size_t cap);
+ 
++/* Does the /dev_hdd0/game/<name> directory belong to the booted title?
++ * Besides the PARAM.SFO title id, a disc release may keep its HDD game-data
++ * directory under another title id of the same product (Tokyo Jungle disc
++ * BCAS20233 boots and checks NPHA80203). Titles listed in
++ * PS3_HDD_GAME_ALIASES (comma or space separated) share the game root. */
++static int hdd_game_title_matches(const char* name, size_t len, const char* active_title)
++{
++    if (active_title && strlen(active_title) == len &&
++        memcmp(name, active_title, len) == 0)
++        return 1;
++    const char* aliases = getenv("PS3_HDD_GAME_ALIASES");
++    if (!aliases || !*aliases)
++        return 0;
++    const char* p = aliases;
++    while (*p) {
++        while (*p == ',' || *p == ';' || *p == ' ' || *p == '\t') ++p;
++        const char* start = p;
++        while (*p && *p != ',' && *p != ';' && *p != ' ' && *p != '\t') ++p;
++        if ((size_t)(p - start) == len && memcmp(start, name, len) == 0)
++            return 1;
++    }
++    return 0;
++}
++
+ /* Translate a guest path to a host path under ppu_vfs_root. Known PS3 mount
+  * prefixes are stripped; the rest is appended to the root. */
+ static void host_path(char* out, size_t cap, const char* guest)
+@@ -139,8 +163,7 @@
+         /* PS3_HDD_GAME_ROOT is the selected package, not all of /dev_hdd0/game.
+          * Mapping _GDATA_* or another title through it aliases unrelated writable
+          * game data onto the executable/package directory. */
+-        if (active_title && strlen(active_title) == title_len &&
+-            memcmp(title, active_title, title_len) == 0) {
++        if (hdd_game_title_matches(title, title_len, active_title)) {
+             const char* remainder = slash ? slash + 1 : title + title_len;
+             snprintf(out, cap, "%s/%s", hdd_game_root, remainder);
+             for (char* p = out; *p; p++) if (*p == '\\') *p = '/';

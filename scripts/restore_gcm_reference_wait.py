@@ -8,9 +8,19 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = Path(__file__).resolve().parents[2] / "ps3recomp" / "tools"
 ELF = Path(__file__).resolve().parents[1] / "input" / "EBOOT.ELF"
-START, END = 0x1F8C4C, 0x1F8CCC
-ORIGINAL_HASH = "bfb0087c4e776fa9130330322ce845cf4af569c53fa764d6f660753a536d36fa"
-STUB = b"void func_001F8C4C(ppu_context* ctx) { /* OVERRIDE: lv2 wait-for-state spin (sys_timer_usleep + poll) */ ctx->gpr[3] = 0; }"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import tj_region  # noqa: E402
+
+_REGION = tj_region.select_region(required=False)
+_REF = _REGION["ref_wait"]
+START = int(_REF["start"], 16)
+END = int(_REF["end"], 16)
+ORIGINAL_HASH = _REF["original_hash"]
+REF_FUNC = int(_REF["func"], 16)
+REF_CALLEES = [int(x, 16) for x in _REF["callees"]]
+REF_LOOP_LABEL = int(_REF["loop_label"], 16)
+STUB = ("void func_%08X(ppu_context* ctx) { /* OVERRIDE: lv2 wait-for-state spin "
+        "(sys_timer_usleep + poll) */ ctx->gpr[3] = 0; }" % REF_FUNC).encode()
 
 
 def restored_function():
@@ -29,18 +39,18 @@ def restored_function():
     from ppu_disasm import disassemble_bytes
     from ppu_lifter import PPULifter
     lifter = PPULifter()
-    lifter.toc_base = 0x359220
+    lifter.toc_base = int(_REGION["toc"], 16)
     function = lifter.lift_function(disassemble_bytes(code, START), START, END)
-    if function.calls != [0x1F8CCC, 0x1F8BF4, 0x25DD40]:
+    if function.calls != REF_CALLEES:
         raise RuntimeError("Unexpected GCM reference-wait callees")
-    return ("void func_001F8C4C(ppu_context* ctx) {\n" +
+    return ("void func_%08X(ppu_context* ctx) {\n" % REF_FUNC +
             "\n".join(function.body_lines) + "\n}").encode()
 
 
 def repair(path, apply=False):
     path = Path(path)
     original = path.read_bytes()
-    signature = b"void func_001F8C4C(ppu_context* ctx) {"
+    signature = ("void func_%08X(ppu_context* ctx) {" % REF_FUNC).encode()
     if signature not in original:
         return 0
     if original.count(signature) != 1:
@@ -53,8 +63,8 @@ def repair(path, apply=False):
         end = original.find(newline + b"}", start) + len(newline) + 1
         # A fresh lift already has the fence. Never replace another edited body.
         body = original[start:end]
-        required = (b"func_001F8CCC(ctx)", b"func_001F8BF4(ctx)",
-                    b"func_0025DD40(ctx)", b"lv2_syscall(ctx)", b"loc_001F8C98:")
+        required = tuple(("func_%08X(ctx)" % c).encode() for c in REF_CALLEES) + (
+            b"lv2_syscall(ctx)", ("loc_%08X:" % REF_LOOP_LABEL).encode())
         if not all(part in body for part in required):
             raise RuntimeError("Unrecognized reference-wait body; no changes made")
         return 0

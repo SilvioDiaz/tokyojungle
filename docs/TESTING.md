@@ -14,6 +14,7 @@ Every result here comes from someone actually playing the game, not from a scrip
 | 2026-10-13 | ~22 min Survival | Exposed a rare command-ring deadlock (freeze), since fixed |
 | 2026-10-13 | ~14 min full run | No freeze; game saved during play |
 | **2026-10-14** | **2 h 10 min, 102 in-game years** | **30.0 FPS average, 99.7% of frames on time, no crash or freeze** |
+| 2026-12-27 | Asian release (`BCAS20233` / `NPHA80203` data), boot to Survival intro | Title screen, main menu, opening movies and Survival intro play at 60 FPS; `lang/CH` text ("人類，消失了。") with the system CJK font; first save (`BCAS20233-AUTO-`) created and loaded; `TJ_SYSTEM_LANG=ko` switches the same scene to `lang/KO` ("인류는 사라졌다."). Long Survival run on this release not played yet. |
 
 Between the hands-on runs, every build was also checked with an automated hidden
 run: boot, menus, into Survival, frame rate and error checks.

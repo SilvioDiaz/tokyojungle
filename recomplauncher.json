@@ -5,8 +5,8 @@
   "repo": "SilvioDiaz/tokyojungle",
   "game": {
     "kind": "folder",
-    "label": "Your extracted Tokyo Jungle folder, North American PSN release (NPUA80523), with PARAM.SFO and USRDIR inside. Put your license UP9000-NPUA80523_00-TOKYOJUNGLE00001.rap in that folder too.",
-    "check": { "file": "USRDIR/data/tj.edat" }
+    "label": "Your extracted Tokyo Jungle folder, with PARAM.SFO and USRDIR inside. Supported releases: North American PSN (NPUA80523, put UP9000-NPUA80523_00-TOKYOJUNGLE00001.rap next to or inside the folder), Asian PSN (NPHA80203) and Asian disc (BCAS20233, its EBOOT decrypts without a license).",
+    "check": { "file": "USRDIR/EBOOT.BIN" }
   },
   "prepare": {
     "program": ["TokyoJungle.exe"],
