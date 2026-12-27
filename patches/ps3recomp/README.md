@@ -14,6 +14,28 @@ git apply ../tokyojungle/patches/ps3recomp/ps3recomp-tokyojungle-2026-10-17.patc
 
 Keep `ps3recomp/` next to `tokyojungle/` (the CMake build looks for it there).
 
+`tj-build-fixes.patch` (applied after `ps3recomp-tokyojungle-2026-10-17.patch` by
+`scripts/tj_build_all.ps1`) also carries runtime fixes that do not change game data:
+
+- `cellFsFsync` (HLE) and `sys_fs_fsync` (syscall 820) treat a read-only stream as a
+  successful no-op: Windows `_commit()` rejects a read-only descriptor with `EBADF`
+  (the title printed `failed to sync file (8001002A)` for files it only read), and the
+  syscall layer rejected read-only fds outright.
+- `cellMsgDialog` uses the real `CellMsgDialogType` bit layout (button type is bits 4-6,
+  mask `0x70`: `0xA1` is an OK dialog, not "no buttons") and keeps dialogs open across
+  polls. Button dialogs auto-answer their default button on the next
+  `cellSysutilCheckCallback`; dialogs without buttons or with progress bars stay open
+  until `cellMsgDialogClose`/`Abort`. `cellMsgDialogClose` returns `CELL_OK` while the
+  dialog is open (including while a close/auto-answer is pending) and only
+  `DIALOG_NOT_OPENED` once it closed, stopping the title's state machine from retrying
+  `Close` forever. `Close` also overrides a pending auto-answer to report
+  `CELL_MSGDIALOG_BUTTON_NONE`.
+- `cellGameBootCheck` / `cellGameDataCheck` report 64 GB free HDD space instead of 1 GB
+  so install size checks do not fail with `cellGameContentErrorDialog(NOSPACE_EXIT)`.
+- `ps3_indirect_call` increments `g_indirect_call_count` for the external watchdog's
+  indirect-branch rate readout.
+
+
 Main areas (137 files):
 
 - **RSX → Direct3D 12 renderer** (`libs/video/rsx_d3d12_backend.c`, `cellGcmSys.c`):

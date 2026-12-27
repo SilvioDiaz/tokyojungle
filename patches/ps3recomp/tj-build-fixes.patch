@@ -848,6 +848,224 @@ index 07a26c8b..2a6373f9 100644
                      break;
                  }
                  u32 i = s_fifo_packet.next_index;
+diff --git a/libs/system/cellGame.c b/libs/system/cellGame.c
+index c55953fc..fa9e936a 100644
+--- a/libs/system/cellGame.c
++++ b/libs/system/cellGame.c
+@@ -29,6 +29,13 @@
+ #  define HOST_STAT_T   struct stat
+ #endif
+ 
++/* hddFreeSizeKB reported by cellGameBootCheck / cellGameDataCheck. The HLE
++ * has no HDD quota, so report a large value (64 GB); the former 1 GB made the
++ * title's disc-install size check fail with
++ * cellGameContentErrorDialog(CELL_GAME_ERRDIALOG_NOSPACE_EXIT) for its ~1.9 GB
++ * of disc content. */
++#define CELL_GAME_HLE_HDD_FREE_SIZE_KB (64u * 1024u * 1024u)
++
+ /* ---------------------------------------------------------------------------
+  * Internal state
+  * -----------------------------------------------------------------------*/
+@@ -315,7 +322,7 @@ s32 cellGameBootCheck(u32* type, u32* attributes, CellGameContentSize* size,
+     if (attr_ea) vm_write32(attr_ea, 0);
+ 
+     if (size_ea) {
+-        vm_write32(size_ea + 0, 1024 * 1024);                 /* hddFreeSizeKB = 1 GB */
++        vm_write32(size_ea + 0, CELL_GAME_HLE_HDD_FREE_SIZE_KB); /* hddFreeSizeKB = 64 GB */
+         vm_write32(size_ea + 4, (uint32_t)CELL_GAME_SIZEKB_NOTCALC);
+         vm_write32(size_ea + 8, 0);                           /* sysSizeKB */
+     }
+@@ -431,7 +438,7 @@ s32 cellGameDataCheck(u32 type, const char* dirName, CellGameContentSize* size)
+         return CELL_GAME_ERROR_ACCESS_ERROR;
+ 
+     if (size_ea) {
+-        vm_write32(size_ea + 0, 1024 * 1024);
++        vm_write32(size_ea + 0, CELL_GAME_HLE_HDD_FREE_SIZE_KB);
+         vm_write32(size_ea + 4, (uint32_t)CELL_GAME_SIZEKB_NOTCALC);
+         vm_write32(size_ea + 8, 0);
+     }
+diff --git a/libs/system/cellMsgDialog.c b/libs/system/cellMsgDialog.c
+index 05c81762..5483f4b5 100644
+--- a/libs/system/cellMsgDialog.c
++++ b/libs/system/cellMsgDialog.c
+@@ -30,6 +30,7 @@ static u32               s_userdata_ea = 0;
+ static CellMsgDialogType s_type = 0;
+ static int               s_close_pending = 0;
+ static u64               s_close_deadline_ms = 0;
++static s32               s_close_result = CELL_MSGDIALOG_BUTTON_NONE;
+ 
+ typedef struct {
+     u32 callback_opd;
+@@ -159,6 +160,7 @@ static void clear_dialog_state_locked(void)
+     s_type = 0;
+     s_close_pending = 0;
+     s_close_deadline_ms = 0;
++    s_close_result = CELL_MSGDIALOG_BUTTON_NONE;
+     memset(s_progress, 0, sizeof(s_progress));
+ }
+ 
+@@ -193,7 +195,7 @@ void cellMsgDialogDispatchPending(void)
+     if (s_dialog_open && s_close_pending &&
+         monotonic_milliseconds() >= s_close_deadline_ms) {
+         /* Keep dialog state intact if capacity disappeared before expiry. */
+-        (void)close_dialog_and_queue_callback_locked(CELL_MSGDIALOG_BUTTON_NONE);
++        (void)close_dialog_and_queue_callback_locked(s_close_result);
+     }
+     if (s_pending_callback_head != s_pending_callback_tail) {
+         const unsigned int newest =
+@@ -239,17 +241,43 @@ s32 cellMsgDialogOpen2(CellMsgDialogType type, const char* msgString,
+     const char* host_message = copy_guest_string(msgString, message, sizeof(message));
+     const u32 callback_opd = (u32)(uintptr_t)callback;
+     const u32 userdata_ea = (u32)(uintptr_t)userdata;
+-    const u32 button_type = type & 0x000000F0;
+-    const int has_progress = (type & 0x0000F000) != 0;
++    /* CellMsgDialogType layout: bit 0 se_normal, bit 1 se_mute_on, bit 2
++     * bg_invisible, bits 4-6 button_type (NONE/YESNO/OK), bit 7
++     * disable_cancel, bits 8-9 default_cursor, bits 12-13 progress bars.
++     * Mask the button field with 0x70: 0xA1 is OK + disable_cancel + normal,
++     * not an unknown 0xA0. */
++    const u32 button_type = type & CELL_MSGDIALOG_TYPE_BUTTON_TYPE_MASK;
++    const u32 default_cursor = type & CELL_MSGDIALOG_TYPE_DEFAULT_CURSOR_MASK;
++    const u32 progress_count =
++        (type & CELL_MSGDIALOG_TYPE_PROGRESSBAR_MASK) >> 12;
++    const int has_progress = progress_count != 0;
+     s32 result = CELL_MSGDIALOG_BUTTON_NONE;
+ 
+     printf("[cellMsgDialog] Open2(type=0x%08X, msg='%s')\n",
+            type, host_message);
+ 
+-    if (button_type == CELL_MSGDIALOG_TYPE_BUTTON_TYPE_YESNO) {
+-        result = CELL_MSGDIALOG_BUTTON_YES;
+-    } else if (button_type == CELL_MSGDIALOG_TYPE_BUTTON_TYPE_OK) {
++    if (type & ~CELL_MSGDIALOG_TYPE_VALID_MASK)
++        return (s32)CELL_MSGDIALOG_ERROR_PARAM;
++
++    switch (button_type) {
++    case CELL_MSGDIALOG_TYPE_BUTTON_TYPE_NONE:
++        if (default_cursor != 0 || progress_count > 2)
++            return (s32)CELL_MSGDIALOG_ERROR_PARAM;
++        break;
++    case CELL_MSGDIALOG_TYPE_BUTTON_TYPE_YESNO:
++        if (default_cursor > CELL_MSGDIALOG_TYPE_DEFAULT_CURSOR_NO ||
++            has_progress)
++            return (s32)CELL_MSGDIALOG_ERROR_PARAM;
++        result = default_cursor == CELL_MSGDIALOG_TYPE_DEFAULT_CURSOR_NO
++               ? CELL_MSGDIALOG_BUTTON_NO : CELL_MSGDIALOG_BUTTON_YES;
++        break;
++    case CELL_MSGDIALOG_TYPE_BUTTON_TYPE_OK:
++        if (default_cursor != 0 || has_progress)
++            return (s32)CELL_MSGDIALOG_ERROR_PARAM;
+         result = CELL_MSGDIALOG_BUTTON_OK;
++        break;
++    default:
++        return (s32)CELL_MSGDIALOG_ERROR_PARAM;
+     }
+ 
+     pending_callback_lock();
+@@ -258,7 +286,7 @@ s32 cellMsgDialogOpen2(CellMsgDialogType type, const char* msgString,
+         return (s32)CELL_SYSUTIL_ERROR_BUSY;
+     }
+ 
+-    if (!has_progress && callback_opd && !pending_callback_queue_has_space_locked()) {
++    if (callback_opd && !pending_callback_queue_has_space_locked()) {
+         pending_callback_unlock();
+         return (s32)CELL_SYSUTIL_ERROR_BUSY;
+     }
+@@ -269,10 +297,21 @@ s32 cellMsgDialogOpen2(CellMsgDialogType type, const char* msgString,
+     s_type        = type;
+     s_close_pending = 0;
+     s_close_deadline_ms = 0;
++    s_close_result = CELL_MSGDIALOG_BUTTON_NONE;
+     memset(s_progress, 0, sizeof(s_progress));
+ 
+-    if (!has_progress)
+-        (void)close_dialog_and_queue_callback_locked(result);
++    /* A dialog with buttons stays open after Open2 returns; the emulated
++     * user presses the default button on the next sysutil poll, which closes
++     * the dialog and queues the callback with that button result. A dialog
++     * with no buttons (progress bars or busy messages) stays open until the
++     * title calls cellMsgDialogClose()/cellMsgDialogAbort(). Keeping the
++     * dialog open is what lets Close() return CELL_OK while the title waits
++     * for its callback instead of NOT_OPENED retry loops. */
++    if (button_type != CELL_MSGDIALOG_TYPE_BUTTON_TYPE_NONE) {
++        s_close_pending = 1;
++        s_close_deadline_ms = monotonic_milliseconds();
++        s_close_result = result;
++    }
+     pending_callback_unlock();
+ 
+     /* Print the message so developers can see it */
+@@ -282,16 +321,17 @@ s32 cellMsgDialogOpen2(CellMsgDialogType type, const char* msgString,
+         printf("========================================\n");
+     }
+ 
+-    if (!has_progress) {
+-        if (button_type == CELL_MSGDIALOG_TYPE_BUTTON_TYPE_YESNO) {
+-            printf("[cellMsgDialog] Auto-responding: YES\n");
+-        } else if (button_type == CELL_MSGDIALOG_TYPE_BUTTON_TYPE_OK) {
+-            printf("[cellMsgDialog] Auto-responding: OK\n");
++    if (button_type == CELL_MSGDIALOG_TYPE_BUTTON_TYPE_NONE) {
++        if (has_progress) {
++            printf("[cellMsgDialog] Progress bar dialog opened (will close on explicit Close/Abort)\n");
+         } else {
+-            printf("[cellMsgDialog] Auto-responding: NONE (no buttons)\n");
++            printf("[cellMsgDialog] Auto-responding: NONE (no buttons; waits for Close/Abort)\n");
+         }
++    } else if (button_type == CELL_MSGDIALOG_TYPE_BUTTON_TYPE_YESNO) {
++        printf("[cellMsgDialog] Auto-responding: %s\n",
++               result == CELL_MSGDIALOG_BUTTON_NO ? "NO" : "YES");
+     } else {
+-        printf("[cellMsgDialog] Progress bar dialog opened (will close on explicit Close/Abort)\n");
++        printf("[cellMsgDialog] Auto-responding: OK\n");
+     }
+ 
+     return CELL_OK;
+@@ -314,8 +354,14 @@ s32 cellMsgDialogClose(float delayMs)
+         return (s32)CELL_SYSUTIL_ERROR_BUSY;
+     }
+ 
++    /* Closing overrides a pending auto-answer: the callback reports
++     * CELL_MSGDIALOG_BUTTON_NONE once the delay has elapsed. The dialog stays
++     * open (so repeated Close calls keep returning CELL_OK) until
++     * cellMsgDialogDispatchPending() actually closes it; from then on Close
++     * returns CELL_MSGDIALOG_ERROR_DIALOG_NOT_OPENED. */
+     s_close_pending = 1;
+     s_close_deadline_ms = close_deadline_milliseconds(now_ms, delayMs);
++    s_close_result = CELL_MSGDIALOG_BUTTON_NONE;
+     pending_callback_unlock();
+ 
+     return CELL_OK;
+diff --git a/libs/system/cellMsgDialog.h b/libs/system/cellMsgDialog.h
+index 6731f7d9..cf615980 100644
+--- a/libs/system/cellMsgDialog.h
++++ b/libs/system/cellMsgDialog.h
+@@ -22,18 +22,24 @@ extern "C" {
+ #define CELL_MSGDIALOG_TYPE_SE_TYPE_ERROR          0x00000000
+ #define CELL_MSGDIALOG_TYPE_SE_TYPE_NORMAL         0x00000001
+ #define CELL_MSGDIALOG_TYPE_SE_MUTE_ON             0x00000002
+-#define CELL_MSGDIALOG_TYPE_BG_VISIBLE             0x00000004
+-#define CELL_MSGDIALOG_TYPE_BG_INVISIBLE           0x00000000
++#define CELL_MSGDIALOG_TYPE_BG_VISIBLE             0x00000000
++#define CELL_MSGDIALOG_TYPE_BG_INVISIBLE           0x00000004
+ #define CELL_MSGDIALOG_TYPE_BUTTON_TYPE_NONE       0x00000000
+ #define CELL_MSGDIALOG_TYPE_BUTTON_TYPE_YESNO      0x00000010
+ #define CELL_MSGDIALOG_TYPE_BUTTON_TYPE_OK         0x00000020
++#define CELL_MSGDIALOG_TYPE_BUTTON_TYPE_MASK       0x00000070
+ #define CELL_MSGDIALOG_TYPE_DISABLE_CANCEL_ON      0x00000080
+ #define CELL_MSGDIALOG_TYPE_DISABLE_CANCEL_OFF     0x00000000
++#define CELL_MSGDIALOG_TYPE_DEFAULT_CURSOR_NONE    0x00000000
+ #define CELL_MSGDIALOG_TYPE_DEFAULT_CURSOR_YES     0x00000000
+ #define CELL_MSGDIALOG_TYPE_DEFAULT_CURSOR_NO      0x00000100
++#define CELL_MSGDIALOG_TYPE_DEFAULT_CURSOR_OK      0x00000000
++#define CELL_MSGDIALOG_TYPE_DEFAULT_CURSOR_MASK    0x00000300
+ #define CELL_MSGDIALOG_TYPE_PROGRESSBAR_NONE       0x00000000
+ #define CELL_MSGDIALOG_TYPE_PROGRESSBAR_SINGLE     0x00001000
+ #define CELL_MSGDIALOG_TYPE_PROGRESSBAR_DOUBLE     0x00002000
++#define CELL_MSGDIALOG_TYPE_PROGRESSBAR_MASK       0x00003000
++#define CELL_MSGDIALOG_TYPE_VALID_MASK             0x000033F7
+ 
+ /* Button results */
+ #define CELL_MSGDIALOG_BUTTON_NONE     (-1)
 diff --git a/runtime/ppu/ppu_fs.cpp b/runtime/ppu/ppu_fs.cpp
 index 60be573c..bdb5d66b 100644
 --- a/runtime/ppu/ppu_fs.cpp
