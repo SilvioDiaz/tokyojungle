@@ -906,6 +906,23 @@ index 60be573c..bdb5d66b 100644
      if (fflush(g_files[fd]) != 0) {
          ctx->gpr[3] = fs_errno_error(errno);
          return;
+diff --git a/runtime/ppu/ppu_loader.cpp b/runtime/ppu/ppu_loader.cpp
+index 0b6498e1..2e9bba54 100644
+--- a/runtime/ppu/ppu_loader.cpp
++++ b/runtime/ppu/ppu_loader.cpp
+@@ -1141,8 +1141,12 @@ extern "C" void lbp_breadcrumb_dump(const char* tag)
+     for(int i=0;i<64;i++) if(g_bc_cnt[i]) p+=snprintf(ln+p,sizeof(ln)-p," t%d=%08X(%u)",i,g_bc_last[i],g_bc_cnt[i]);
+     fprintf(stderr,"%s\n",ln); fflush(stderr);
+ }
++/* Diagnostic counter: external watchdogs print the 2 s delta (bctrl/2s). */
++extern "C" volatile uint64_t g_indirect_call_count = 0;
++
+ extern "C" void ps3_indirect_call(ppu_context* ctx)
+ {
++    ++g_indirect_call_count;
+     g_active_ctx = ctx;
+     { static int bc=-2; if(bc==-2) bc=getenv("LBP_BREADCRUMB")?1:0;
+       if(bc){ unsigned t=(unsigned)ctx->thread_id & 63; g_bc_last[t]=(uint32_t)ctx->ctr; g_bc_cnt[t]++; } }
 diff --git a/runtime/syscalls/sys_fs.c b/runtime/syscalls/sys_fs.c
 index 44e0abf8..daae813c 100644
 --- a/runtime/syscalls/sys_fs.c

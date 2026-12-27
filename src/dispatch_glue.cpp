@@ -56,12 +56,14 @@ extern "C" void ppu_guest_callback_leave(void);
  * dispatch table + OPD fallback.
  * -----------------------------------------------------------------------*/
 
-extern "C" volatile uint64_t g_indirect_call_count = 0;
+/* Diagnostic counter incremented by the runtime's ps3_indirect_call()
+ * (ps3recomp runtime/ppu/ppu_loader.cpp); the watchdog prints its 2 s delta
+ * as "bctrl/2s". */
+extern "C" volatile uint64_t g_indirect_call_count;
 
 /* ps3_indirect_call is the runtime's (ppu_loader.cpp) now -- it does the same
  * dispatch-table + OPD resolution this wrapper delegated to, so defining our
- * own only duplicated the symbol. The counter it kept was diagnostic; the
- * runtime has its own instrumentation. */
+ * own only duplicated the symbol. */
 extern "C" void ps3_indirect_call(ppu_context* ctx);
 
 /* ---------------------------------------------------------------------------
@@ -345,6 +347,34 @@ extern "C" uint32_t tj_resolve_host_rip(uintptr_t rip, uintptr_t* out_offset)
     return tj_resolve_rip(rip, out_offset);
 }
 
+/* Basename + offset of the module holding a host RIP that is not inside the
+ * generated guest code (an HLE handler, ntdll, KERNELBASE, ...). */
+static const char* tj_watchdog_rip_module(uintptr_t rip, char* name, size_t size,
+                                          uintptr_t* out_offset)
+{
+    if (out_offset) *out_offset = 0;
+    HMODULE module = NULL;
+    if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                            GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            reinterpret_cast<LPCSTR>(rip), &module) ||
+        !GetModuleFileNameA(module, name, (DWORD)size)) {
+        snprintf(name, size, "host");
+        return name;
+    }
+    if (out_offset) *out_offset = rip - reinterpret_cast<uintptr_t>(module);
+    const char* slash = strrchr(name, '\\');
+    return slash ? slash + 1 : name;
+}
+
+/* [STUCK] counts consecutive 2 s samples that all land in the same generated
+ * guest function. A host RIP outside generated code (Sleep / SwitchToThread
+ * in ntdll while the title paces its frames, an HLE wait, ...) does not name
+ * a guest function at all and must never keep a streak alive. */
+static int tj_watchdog_stuck_step(int stuck_count, uint32_t guest, uint32_t last_guest)
+{
+    return (guest != 0 && guest == last_guest) ? stuck_count + 1 : 0;
+}
+
 static DWORD WINAPI tj_watchdog_thread(LPVOID)
 {
     if (!guest_world_register_current("tj-watchdog")) return 0;
@@ -463,18 +493,30 @@ static DWORD WINAPI tj_watchdog_thread(LPVOID)
         }
 
         uintptr_t off = 0;
-        uint32_t guest = tj_resolve_rip((uintptr_t)hc.Rip, &off);
+        uint32_t guest = tj_resolve_host_rip((uintptr_t)hc.Rip, &off);
+        char guest_desc[96];
+        if (guest) {
+            snprintf(guest_desc, sizeof(guest_desc), "func_%08X+0x%llX",
+                     guest, (unsigned long long)off);
+        } else {
+            char module_name[64];
+            uintptr_t module_off = 0;
+            const char* module = tj_watchdog_rip_module(
+                (uintptr_t)hc.Rip, module_name, sizeof(module_name), &module_off);
+            snprintf(guest_desc, sizeof(guest_desc), "host(%s+0x%llX)",
+                     module, (unsigned long long)module_off);
+        }
         uint64_t calls = g_indirect_call_count;
         uint64_t calls_delta = calls - last_calls;
         last_calls = calls;
-        if (guest == last_guest) stuck_count++; else stuck_count = 0;
+        stuck_count = tj_watchdog_stuck_step(stuck_count, guest, last_guest);
         last_guest = guest;
 
         fprintf(stdout,
-            "[WATCHDOG #%d] guest=func_%08X+0x%llX RIP=0x%llX  "
+            "[WATCHDOG #%d] guest=%s RIP=0x%llX  "
             "CIA=0x%08llX LR=0x%08llX CTR=0x%08llX SP=0x%08llX "
             "r3=0x%llX r4=0x%llX lastHLE=0x%08X(%s) bctrl/2s=%llu%s\n",
-            sample++, guest, (unsigned long long)off,
+            sample++, guest_desc,
             (unsigned long long)hc.Rip,
             (unsigned long long)cia, (unsigned long long)lr,
             (unsigned long long)ctr,
