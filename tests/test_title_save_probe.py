@@ -20,33 +20,38 @@ def main():
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "tj_region_config.h"
 static void* g_ps3_guest_caller=(void*)1;
 static unsigned calls,reads,checks;
 static int mismatch=-1,exists;
-static uint32_t profile=0xBCC1E0;
+static uint32_t profile=TJ_SAVE_PROBE_PROFILE_OBJECT;
 static uint8_t starters[2]={4,4};
 static uint32_t vm_read32(uint32_t a) {
-    static const uint32_t ea[]={0x34C210,0x34C214,0x3591F8,0x34C248,0x34C24C};
-    static const uint32_t value[]={0x1AC41C,0x359220,0x34C248,0x1ACEB8,0x359220};
+    static const uint32_t ea[]={TJ_SAVE_PROBE_STARTER_OPD,TJ_SAVE_PROBE_STARTER_OPD+4,
+        TJ_SAVE_PROBE_STARTER_LINK_EA,TJ_SAVE_PROBE_WORKER_OPD,TJ_SAVE_PROBE_WORKER_OPD+4};
+    static const uint32_t value[]={TJ_SAVE_PROBE_STARTER_CODE,TJ_REGION_TOC,
+        TJ_SAVE_PROBE_WORKER_OPD,TJ_SAVE_PROBE_WORKER_CODE,TJ_REGION_TOC};
     ++reads;
-    if(a==0x35925C)return profile;
+    if(a==TJ_SAVE_PROBE_PROFILE_LINK_EA)return profile;
     for(int i=0;i<5;++i)if(a==ea[i])return value[i]^(i==mismatch?4:0);
     abort();
 }
 static uint8_t vm_read8(uint32_t a) {
     ++reads;
-    if(a==0xBCC308)return starters[0];
-    if(a==0xBCC30C)return starters[1];
+    if(a==TJ_SAVE_PROBE_PROFILE_FLAG0)return starters[0];
+    if(a==TJ_SAVE_PROBE_PROFILE_FLAG1)return starters[1];
     abort();
 }
 static DWORD fake_attributes(const char* path) {
-    if(!strstr(path,"/NPUA80523-AUTO-/SYS-DATA"))abort();
+    char expected[96];
+    snprintf(expected,sizeof(expected),"/%s/SYS-DATA",TJ_REGION_SAVEDATA_PREFIX);
+    if(!strstr(path,expected))abort();
     return exists?FILE_ATTRIBUTE_NORMAL:INVALID_FILE_ATTRIBUTES;
 }
 #define GetFileAttributesA fake_attributes
 static void ps3_invoke_guest(uint32_t opd,uint64_t a,uint64_t b,uint64_t c,uint64_t d,
                              uint64_t e,uint64_t f,uint64_t g,uint64_t h) {
-    if(opd!=0x34C210 || a!=1 || b||c||d||e||f||g||h)abort();
+    if(opd!=TJ_SAVE_PROBE_STARTER_OPD || a!=1 || b||c||d||e||f||g||h)abort();
     ++calls;
 }
 FUNCTIONS
@@ -71,7 +76,7 @@ int main(void) {
     exists=0;
     profile=0;
     CHECK(tj_title_save_probe_request("1",root)==-5 && calls==0);
-    profile=0xBCC1E0;
+    profile=TJ_SAVE_PROBE_PROFILE_OBJECT;
     starters[0]=starters[1]=0;
     CHECK(tj_title_save_probe_request("1",root)==-5 && calls==0);
     starters[0]=4;
@@ -90,7 +95,7 @@ int main(void) {
         cpp, exe = Path(temp) / "probe.cpp", Path(temp) / "probe.exe"
         cpp.write_text(source, encoding="utf-8")
         subprocess.run([compiler, "-std=c++17", "-O2", "-D_CRT_SECURE_NO_WARNINGS",
-                        str(cpp), "-o", str(exe)], check=True)
+                        f"-I{ROOT / 'src'}", str(cpp), "-o", str(exe)], check=True)
         subprocess.run([str(exe)], check=True)
 
 

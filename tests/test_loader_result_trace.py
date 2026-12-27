@@ -37,9 +37,14 @@ class LoaderResultTrace(unittest.TestCase):
 
     def test_wrong_or_duplicate_call_refused(self):
         original = self.fixture(b"\n")
+        owner, sites = next(iter(SITES.items()))
+        lr, callee = sites[0]
+        wrong = "%08X" % (int(callee, 16) + 4)
         with self.assertRaises(ValueError):
-            patch_bytes(original.replace(b"func_00091584(ctx)", b"func_00091588(ctx)"))
-        line = b"        ctx->lr = 0x001EFCA8; func_001E1854(ctx); DRAIN_TRAMPOLINE(ctx);\n"
+            patch_bytes(original.replace(("func_%s(ctx)" % callee).encode(),
+                                         ("func_%s(ctx)" % wrong).encode()))
+        line = ("        ctx->lr = 0x%s; func_%s(ctx); DRAIN_TRAMPOLINE(ctx);\n"
+                % (lr, callee)).encode()
         with self.assertRaises(ValueError):
             patch_bytes(original.replace(line, line + line))
 

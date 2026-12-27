@@ -60,6 +60,15 @@ int main() {
 def main():
     body = repair.restored_function()
     clang = shutil.which("clang++") or r"C:\Program Files\LLVM\bin\clang++.exe"
+    # The lifted fence, its callees and the TOC move between releases; the
+    # harness stubs must follow the region selected from input/EBOOT.ELF.
+    c0, c1, c2 = ("%08X" % value for value in repair.REF_CALLEES)
+    harness = (HARNESS
+               .replace("func_001F8CCC", "func_" + c0)
+               .replace("func_001F8BF4", "func_" + c1)
+               .replace("func_0025DD40", "func_" + c2)
+               .replace("func_001F8C4C", "func_%08X" % repair.REF_FUNC)
+               .replace("0x359220", "0x%08X" % int(repair._REGION["toc"], 16)))
     with tempfile.TemporaryDirectory(prefix="tj-reference-wait-") as temp:
         temp = Path(temp)
         for newline in (b"\n", b"\r\n"):
@@ -73,7 +82,7 @@ def main():
             assert fixture.read_bytes() == patched
         for name, code, expected in (("baseline", repair.STUB, 1), ("restored", body, 0)):
             source = temp / (name + ".cpp")
-            source.write_text(HARNESS.replace("BODY", code.decode()))
+            source.write_text(harness.replace("BODY", code.decode()))
             exe = temp / (name + ".exe")
             subprocess.run([clang, "-O2", str(source), "-o", str(exe)], check=True)
             result = subprocess.run([str(exe)])

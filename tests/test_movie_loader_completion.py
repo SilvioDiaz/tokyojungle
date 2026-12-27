@@ -23,6 +23,7 @@ def main():
     source = r'''
 #include <atomic>
 #include <stdint.h>
+#include "tj_region_config.h"
 #include <stdio.h>
 #include <string.h>
 struct ppu_context { uint64_t gpr[32],lr; };
@@ -40,7 +41,7 @@ static void check(bool ok,const char* label) {
 }
 static bool tj_pamf_active() { return active; }
 static uint32_t vm_read32(uint32_t ea) {
-    check(ea==0x0035A548,"read the existing fade owner");return FADE;
+    check(ea==(TJ_REGION_TOC+TJ_FADE_SINGLETON_TOC_OFF),"read the existing fade owner");return FADE;
 }
 static uint8_t vm_read8(uint32_t ea) {
     check(ea==FADE+0x2C,"read existing fade completion");return fade_done;
@@ -65,7 +66,7 @@ static void reset() {
     g_tj_deferred_stop_player_ea.store(0);g_tj_media_load_complete.store(false);
     active=false;notifications=joins=paused=fade_done=0;join_result=CELL_OK;
 }
-static int64_t join(uint64_t lr=0x001F0EBC) {
+static int64_t join(uint64_t lr=TJ_SCENE_JOIN_LR) {
     ppu_context ctx;memset(&ctx,0xA5,sizeof(ctx));
     ctx.lr=lr;ctx.gpr[3]=16;ctx.gpr[4]=0xD00FFC60;
     const ppu_context before=ctx;
@@ -98,7 +99,7 @@ int main() {
     check(join(0x00150FC8)==CELL_OK && !g_tj_media_load_complete && !notifications,
           "unrelated asset-worker join cannot complete the scene load");
     reset();g_tj_deferred_stop_player_ea.store(PLAYER);
-    check(join(0x1001F0EBCULL)==CELL_OK && !g_tj_media_load_complete && !notifications,
+    check(join((1ULL<<32)|TJ_SCENE_JOIN_LR)==CELL_OK && !g_tj_media_load_complete && !notifications,
           "only the exact guest callsite matches");
     reset();tj_cellSailCompleteNoMediaAfterLoad();
     check(g_tj_media_load_complete && !notifications,"existing Survival loader hook remains valid");
@@ -112,7 +113,7 @@ int main() {
     with tempfile.TemporaryDirectory(prefix="tj-movie-loader-") as temp:
         cpp, exe = Path(temp) / "loader.cpp", Path(temp) / "loader.exe"
         cpp.write_text(source, encoding="utf-8")
-        subprocess.run([compiler, "-std=c++17", "-O2", str(cpp), "-o", str(exe)], check=True)
+        subprocess.run([compiler, "-std=c++17", "-O2", f"-I{ROOT / 'src'}", str(cpp), "-o", str(exe)], check=True)
         result = subprocess.run([str(exe)], text=True, capture_output=True)
         print(result.stdout, end="")
         if result.returncode:
