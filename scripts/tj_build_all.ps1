@@ -28,7 +28,13 @@ $Repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).ProviderPath
 $Work = Join-Path $Root '.build'
 $Log = Join-Path $Root 'build.log'
 $PinnedRecomp = 'd7fff845aca42b5083791801a01d150f5f0ec18c'
-$ElfSha = '6D253F6429485B43B816FD6884611377626EE95DB5DD9200EA58395C93A0812D'
+# Known releases (TITLE_ID -> decrypted EBOOT.ELF identity). Everything else
+# that differs between releases lives in config/regions.json.
+$Regions = @{
+    'NPUA80523' = @{ Name = 'North America (PSN)'; ElfSha = '6D253F6429485B43B816FD6884611377626EE95DB5DD9200EA58395C93A0812D' }
+    'NPHA80203' = @{ Name = 'Asia (PSN)';          ElfSha = '3BD39981EA90E504E29276855C3ABC8A0DBF697BA4D7D3CD49547C70B44236C3' }
+    'BCAS20233' = @{ Name = 'Asia (disc)';         ElfSha = '3BD39981EA90E504E29276855C3ABC8A0DBF697BA4D7D3CD49547C70B44236C3' }
+}
 New-Item -ItemType Directory -Force -Path $Work | Out-Null
 
 $script:At = 0.0
@@ -86,28 +92,54 @@ function Find-WingetExe($pattern, $exe) {
 
 # --- 0. Inputs ------------------------------------------------------------------
 Say 'Procurando a pasta do jogo e o arquivo .rap' 0.01
-if ($GameFolder) {
-    $game = Get-Item -LiteralPath $GameFolder -ErrorAction SilentlyContinue
-    if (-not $game -or -not (Test-Path -LiteralPath (Join-Path $game.FullName 'USRDIR\EBOOT.BIN')) -or
-        -not (Test-Path -LiteralPath (Join-Path $game.FullName 'PARAM.SFO'))) {
-        Fail "a pasta $GameFolder nao tem USRDIR\EBOOT.BIN e PARAM.SFO"
+function Find-GameFolder([string]$path) {
+    # Accept either the game folder itself (PARAM.SFO + USRDIR\EBOOT.BIN) or a
+    # folder holding PS3_GAME (a disc dump / ISO extraction directory).
+    $candidates = @($path, (Join-Path $path 'PS3_GAME'))
+    foreach ($c in $candidates) {
+        if ((Test-Path -LiteralPath (Join-Path $c 'USRDIR\EBOOT.BIN')) -and
+            (Test-Path -LiteralPath (Join-Path $c 'PARAM.SFO'))) {
+            return Get-Item -LiteralPath $c
+        }
     }
+    return $null
+}
+if ($GameFolder) {
+    $game = Find-GameFolder $GameFolder
+    if (-not $game) { Fail "a pasta $GameFolder nao tem USRDIR\EBOOT.BIN e PARAM.SFO (nem em PS3_GAME)" }
 } else {
-    $game = Get-ChildItem -LiteralPath $Root -Directory |
-        Where-Object { (Test-Path (Join-Path $_.FullName 'USRDIR\EBOOT.BIN')) -and
-                       (Test-Path (Join-Path $_.FullName 'PARAM.SFO')) } | Select-Object -First 1
+    $game = $null
+    foreach ($dir in @(Get-ChildItem -LiteralPath $Root -Directory)) {
+        $game = Find-GameFolder $dir.FullName
+        if ($game) { break }
+    }
     if (-not $game) { Fail "nenhuma pasta com USRDIR\EBOOT.BIN e PARAM.SFO em $Root" }
 }
-$sfo = [IO.File]::ReadAllBytes((Join-Path $game.FullName 'PARAM.SFO'))
-if (-not ([Text.Encoding]::ASCII.GetString($sfo)).Contains('NPUA80523')) {
-    Fail "a pasta $($game.Name) nao e o Tokyo Jungle NPUA80523"
+$sfoPath = Join-Path $game.FullName 'PARAM.SFO'
+$sfo = [IO.File]::ReadAllBytes($sfoPath)
+$sfoText = [Text.Encoding]::ASCII.GetString($sfo)
+$titleId = $null
+foreach ($id in $Regions.Keys) { if ($sfoText.Contains($id)) { $titleId = $id; break } }
+if (-not $titleId) {
+    Fail "a pasta $($game.Name) nao e uma versao suportada do Tokyo Jungle (TITLE_ID esperado: $($Regions.Keys -join ', '))"
 }
-# The license: next to BUILD.bat, else in the game folder or next to it.
-$rap = @($Root, $game.FullName, (Split-Path $game.FullName)) | Select-Object -Unique |
-    ForEach-Object { Get-ChildItem -LiteralPath $_ -Filter '*.rap' -ErrorAction SilentlyContinue } |
+$Region = $Regions[$titleId]
+$ElfSha = $Region.ElfSha
+# The license (.rap): next to BUILD.bat, else in the game folder or next to it.
+# NA is a PSN (NPDRM) EBOOT and needs it; the Asian disc EBOOT decrypts without one.
+$searchDirs = @($Root, $game.FullName, (Split-Path $game.FullName)) | Select-Object -Unique
+$allRaps = @($searchDirs | ForEach-Object {
+    Get-ChildItem -LiteralPath $_ -Filter '*.rap' -ErrorAction SilentlyContinue
+})
+$rap = $allRaps | Where-Object { $name = $_.Name; @($Regions.Keys | Where-Object { $name -like "*$_*" }).Count -gt 0 } |
     Select-Object -First 1
-if (-not $rap) { Fail "falta o arquivo .rap em $Root ou na pasta do jogo (UP9000-NPUA80523_00-TOKYOJUNGLE00001.rap)" }
-Write-Host "    jogo: $($game.Name)   licenca: $($rap.Name)"
+if (-not $rap) { $rap = $allRaps | Select-Object -First 1 }
+$needsRap = ($titleId -eq 'NPUA80523')
+if (-not $rap -and $needsRap) {
+    Fail "falta o arquivo .rap em $Root ou na pasta do jogo (UP9000-NPUA80523_00-TOKYOJUNGLE00001.rap)"
+}
+Write-Host "    regiao: $titleId ($($Region.Name))"
+Write-Host "    jogo: $($game.Name)   licenca: $(if ($rap) { $rap.Name } else { '(nao precisa)' })"
 
 # --- 1. Tools ---------------------------------------------------------------------
 Say 'Conferindo ferramentas (Python, CMake, Ninja, LLVM, Visual Studio Build Tools, FFmpeg)' 0.03
@@ -120,10 +152,28 @@ if (-not $py) {
     $py = "$env:LOCALAPPDATA\Programs\Python\Python311\python.exe"
     if (-not (Test-Path $py)) { Fail 'Python 3.11 nao foi instalado' }
 }
-if (-not (Test-Path "$env:ProgramFiles\CMake\bin\cmake.exe")) { Winget-Install 'Kitware.CMake' @() }
-if (-not (Test-Path "$env:ProgramFiles\LLVM\bin\clang-cl.exe")) { Winget-Install 'LLVM.LLVM' @() }
-$ninja = Find-WingetExe 'Ninja-build.Ninja*' 'ninja.exe'
-if (-not $ninja) { Winget-Install 'Ninja-build.Ninja' @(); $ninja = Find-WingetExe 'Ninja-build.Ninja*' 'ninja.exe' }
+function Find-Exe([string]$name, [string[]]$paths = @()) {
+    $cmd = Get-Command $name -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($cmd -and $cmd.Source) { return $cmd.Source }
+    foreach ($p in $paths) { if ($p -and (Test-Path -LiteralPath $p)) { return $p } }
+    return $null
+}
+$cmake = Find-Exe 'cmake.exe' @("$env:ProgramFiles\CMake\bin\cmake.exe", "$env:ProgramFiles(x86)\CMake\bin\cmake.exe")
+if (-not $cmake) {
+    Winget-Install 'Kitware.CMake' @(); Refresh-Path
+    $cmake = Find-Exe 'cmake.exe' @("$env:ProgramFiles\CMake\bin\cmake.exe")
+}
+$clang = Find-Exe 'clang-cl.exe' @("$env:ProgramFiles\LLVM\bin\clang-cl.exe",
+                                  "$env:ProgramFiles(x86)\LLVM\bin\clang-cl.exe")
+if (-not $clang) {
+    Winget-Install 'LLVM.LLVM' @(); Refresh-Path
+    $clang = Find-Exe 'clang-cl.exe' @("$env:ProgramFiles\LLVM\bin\clang-cl.exe")
+}
+$ninja = Find-Exe 'ninja.exe' @((Find-WingetExe 'Ninja-build.Ninja*' 'ninja.exe'))
+if (-not $ninja) {
+    Winget-Install 'Ninja-build.Ninja' @(); Refresh-Path
+    $ninja = Find-Exe 'ninja.exe' @((Find-WingetExe 'Ninja-build.Ninja*' 'ninja.exe'))
+}
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
 $vs = $null
 if (Test-Path $vswhere) {
@@ -136,12 +186,15 @@ if (-not $vs) {
     $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
     if (-not $vs) { Fail 'Visual Studio Build Tools (C++) nao foi instalado' }
 }
-$ffmpeg = Find-WingetExe 'Gyan.FFmpeg*' 'ffmpeg.exe'
-if (-not $ffmpeg) { Winget-Install 'Gyan.FFmpeg' @(); $ffmpeg = Find-WingetExe 'Gyan.FFmpeg*' 'ffmpeg.exe' }
-foreach ($t in @("$env:ProgramFiles\CMake\bin\cmake.exe", "$env:ProgramFiles\LLVM\bin\clang-cl.exe", $ninja, $ffmpeg)) {
-    if (-not $t -or -not (Test-Path $t)) { Fail "ferramenta faltando: $t" }
+$ffmpeg = Find-Exe 'ffmpeg.exe' @((Find-WingetExe 'Gyan.FFmpeg*' 'ffmpeg.exe'))
+if (-not $ffmpeg) {
+    Winget-Install 'Gyan.FFmpeg' @(); Refresh-Path
+    $ffmpeg = Find-Exe 'ffmpeg.exe' @((Find-WingetExe 'Gyan.FFmpeg*' 'ffmpeg.exe'))
 }
-$env:PATH = "$(Split-Path $ninja);$env:ProgramFiles\CMake\bin;$env:ProgramFiles\LLVM\bin;" +
+foreach ($t in @($cmake, $clang, $ninja, $ffmpeg)) {
+    if (-not $t -or -not (Test-Path -LiteralPath $t)) { Fail "ferramenta faltando: $t" }
+}
+$env:PATH = "$(Split-Path $ninja);$(Split-Path $cmake);$(Split-Path $clang);" +
             "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer;$env:PATH"
 # MSVC headers/libs for clang-cl
 cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && set" | ForEach-Object {
@@ -159,7 +212,7 @@ function Read-Stamp($path) {
     if (-not $text) { return '' }     # old builds left an empty .tj-patched
     return $text.Trim()
 }
-$Patches = @('ps3recomp-tokyojungle-2026-10-17.patch', 'tj-build-fixes.patch')
+$Patches = @('ps3recomp-tokyojungle-2026-10-17.patch', 'tj-build-fixes.patch', 'tj-asia.patch')
 $PatchStamp = ($Patches | ForEach-Object {
     (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $Repo "patches\ps3recomp\$_")).Hash
 }) -join ' '
@@ -188,8 +241,13 @@ $Dec = Join-Path $Work 'decrypt'
 New-Item -ItemType Directory -Force -Path $InDir, $Dec | Out-Null
 $edat = Join-Path $game.FullName 'USRDIR\data\tj.edat'
 $edatBackup = "$edat.original"
-$needElf = -not (Test-Path (Join-Path $InDir 'EBOOT.ELF'))
-$needEdat = (Get-Item -LiteralPath $edat).Length -ne 22   # the decrypted tj.edat is 22 bytes
+$hasEdat = Test-Path -LiteralPath $edat
+$inElf = Join-Path $InDir 'EBOOT.ELF'
+$needElf = -not (Test-Path -LiteralPath $inElf)
+if (-not $needElf) {
+    $needElf = ((Get-FileHash -Algorithm SHA256 -LiteralPath $inElf).Hash -ne $ElfSha)
+}
+$needEdat = $hasEdat -and ((Get-Item -LiteralPath $edat).Length -ne 22)   # the decrypted tj.edat is 22 bytes
 if ($needElf -or $needEdat) {
     Say 'Descriptografando o jogo com a sua licenca (RPCS3)' 0.15
     if (-not $Rpcs3) {
@@ -223,25 +281,37 @@ if ($needElf -or $needEdat) {
     }
     $exdata = Join-Path (Split-Path $Rpcs3) 'dev_hdd0\home\00000001\exdata'
     New-Item -ItemType Directory -Force -Path $exdata | Out-Null
-    Copy-Item -LiteralPath $rap.FullName -Destination $exdata -Force
+    if ($rap) { Copy-Item -LiteralPath $rap.FullName -Destination $exdata -Force }
     Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $Dec '*')
     Copy-Item -LiteralPath (Join-Path $game.FullName 'USRDIR\EBOOT.BIN') -Destination $Dec
-    if (Test-Path -LiteralPath $edatBackup) { Copy-Item -LiteralPath $edatBackup (Join-Path $Dec 'tj.edat') } else { Copy-Item -LiteralPath $edat $Dec }
+    if ($hasEdat) {
+        if (Test-Path -LiteralPath $edatBackup) { Copy-Item -LiteralPath $edatBackup (Join-Path $Dec 'tj.edat') }
+        else { Copy-Item -LiteralPath $edat (Join-Path $Dec 'tj.edat') }
+    }
     # One file per call: RPCS3 decrypts only the first path it is given.
-    foreach ($f in @('EBOOT.BIN', 'tj.edat')) {
+    $decryptTargets = @('EBOOT.BIN')
+    if ($hasEdat) { $decryptTargets += 'tj.edat' }
+    foreach ($f in $decryptTargets) {
         Start-Process -FilePath $Rpcs3 -WorkingDirectory (Split-Path $Rpcs3) -Wait -WindowStyle Hidden `
             -ArgumentList @('--headless', '--decrypt', "`"$Dec\$f`"") | Out-Null
     }
     $elf = Join-Path $Dec 'EBOOT.elf'
-    if (-not (Test-Path $elf)) { Fail 'o RPCS3 nao descriptografou o EBOOT (o .rap e deste jogo?)' }
-    if ((Get-FileHash $elf -Algorithm SHA256).Hash -ne $ElfSha) {
+    if (-not (Test-Path -LiteralPath $elf)) { Fail 'o RPCS3 nao descriptografou o EBOOT (o .rap e deste jogo?)' }
+    $elfHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $elf).Hash
+    if ($elfHash -ne $ElfSha) {
+        $other = $Regions.GetEnumerator() | Where-Object { $_.Value.ElfSha -eq $elfHash } | Select-Object -First 1
+        if ($other) {
+            Fail "o EBOOT descriptografado e de $($other.Key) ($($other.Value.Name)), mas o PARAM.SFO diz $titleId"
+        }
         Fail 'EBOOT descriptografado diferente do esperado (versao do jogo diferente?)'
     }
-    Copy-Item $elf (Join-Path $InDir 'EBOOT.ELF') -Force
-    $plain = Join-Path $Dec 'tj.edat.unedat'
-    if (-not (Test-Path $plain)) { Fail 'o RPCS3 nao descriptografou o tj.edat' }
-    if (-not (Test-Path -LiteralPath $edatBackup)) { Copy-Item -LiteralPath $edat $edatBackup }
-    Copy-Item $plain -Destination $edat -Force   # the runtime reads a plain tj.edat directly
+    Copy-Item $elf $inElf -Force
+    if ($hasEdat) {
+        $plain = Join-Path $Dec 'tj.edat.unedat'
+        if (-not (Test-Path -LiteralPath $plain)) { Fail 'o RPCS3 nao descriptografou o tj.edat' }
+        if (-not (Test-Path -LiteralPath $edatBackup)) { Copy-Item -LiteralPath $edat $edatBackup }
+        Copy-Item $plain -Destination $edat -Force   # the runtime reads a plain tj.edat directly
+    }
 }
 Copy-Item -LiteralPath (Join-Path $game.FullName 'PARAM.SFO') (Join-Path $InDir 'PARAM.SFO') -Force
 

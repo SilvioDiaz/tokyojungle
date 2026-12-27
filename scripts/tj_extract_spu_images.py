@@ -13,20 +13,17 @@ import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import tj_region  # noqa: E402
+
 ELF = ROOT / "input" / "EBOOT.ELF"
 OUT = ROOT / "generated" / "spu_images"
 
-# name -> (file offset in EBOOT.ELF, size)
+# name -> (file offset in EBOOT.ELF, size), per release (config/regions.json)
 IMAGES = {
-    "animationjob16": (0x29E900, 40896), "geometryjob17": (0x2A8900, 48032),
-    "socjob13": (0x2B4500, 6352),        "survivaljob18": (0x2B5E00, 4544),
-    "task7000": (0x2B7000, 10708),       "task9A00": (0x2B9A00, 33876),
-    "socjob": (0x2C3600, 64912),         "socjob5": (0x2D3400, 13840),
-    "socjob7": (0x2D6A80, 17424),        "socjob9": (0x2DAF00, 72464),
-    "socjob3": (0x2ECA80, 34704),        "socjob6": (0x2F5280, 19488),
-    "socjob8": (0x2F9F00, 24720),        "socjob11": (0x300000, 25232),
-    "socjob4": (0x306300, 9488),         "socjob12": (0x308880, 46928),
-    "socjob10": (0x314000, 20624),       "socjob2": (0x319100, 53408),
+    name: (int(off, 16), int(size))
+    for name, (off, size) in
+    tj_region.select_region()["spu_images"].items()
 }
 
 

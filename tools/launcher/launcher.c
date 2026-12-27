@@ -283,19 +283,48 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show) {
     if (!exists(tmp)) return fail(L"Falta o PARAM.SFO:", tmp);
 
     /* Game folder: --game, else [paths] game= in launcher.ini (written by
-     * BUILD.bat; a name next to this launcher or a full path), NPUA80523 by default. */
+     * BUILD.bat; a name next to this launcher or a full path). Without an ini
+     * entry, find the first sibling folder that looks like the game. */
     wchar_t game_dir[MAXP], game[MAXP];
     if (arg_game) {
         wcsncpy(game_dir, arg_game, MAXP - 1);
         game_dir[MAXP - 1] = 0;
     } else {
-        GetPrivateProfileStringW(L"paths", L"game", L"NPUA80523", game_dir, MAXP, g_ini);
+        GetPrivateProfileStringW(L"paths", L"game", L"", game_dir, MAXP, g_ini);
+    }
+    if (!game_dir[0]) {
+        wchar_t pat[MAXP];
+        WIN32_FIND_DATAW fd;
+        swprintf(pat, MAXP, L"%ls\\*", g_base);
+        HANDLE h = FindFirstFileW(pat, &fd);
+        if (h != INVALID_HANDLE_VALUE) {
+            do {
+                if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
+                if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0) continue;
+                wchar_t cand[MAXP], u[MAXP], s[MAXP];
+                join(cand, g_base, fd.cFileName);
+                join(u, cand, L"USRDIR");
+                join(s, cand, L"PARAM.SFO");
+                if (exists(u) && exists(s)) { wcscpy(game_dir, fd.cFileName); break; }
+                join(u, cand, L"PS3_GAME\\USRDIR");
+                join(s, cand, L"PS3_GAME\\PARAM.SFO");
+                if (exists(u) && exists(s)) {
+                    swprintf(game_dir, MAXP, L"%ls\\PS3_GAME", fd.cFileName);
+                    break;
+                }
+            } while (FindNextFileW(h, &fd));
+            FindClose(h);
+        }
+        if (!game_dir[0]) wcscpy(game_dir, L"NPUA80523");
     }
     strip_trailing_slashes(game_dir);
     if (is_absolute(game_dir)) wcscpy(game, game_dir);
     else join(game, g_base, game_dir);
     join(tmp, game, L"USRDIR");
-    if (!exists(tmp)) return fail(L"Falta a pasta do jogo extraído (NPUA80523 com USRDIR dentro):", game);
+    if (!exists(tmp)) return fail(L"Falta a pasta do jogo extraído (com USRDIR dentro):", game);
+    wchar_t sfo[MAXP];
+    join(sfo, game, L"PARAM.SFO");
+    if (!exists(sfo)) return fail(L"Falta o PARAM.SFO na pasta do jogo:", game);
 
     wchar_t saves[MAXP], cache[MAXP], controls[MAXP], logs[MAXP], out_log[MAXP], err_log[MAXP];
     join(saves, engine, L"savedata");
@@ -318,6 +347,18 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show) {
     SetEnvironmentVariableW(L"TJ_CONTROLS_FILE", controls);
     SetEnvironmentVariableW(L"TJ_STDOUT_FILE", out_log);
     SetEnvironmentVariableW(L"TJ_STDERR_FILE", err_log);
+
+    /* Optional [game] system_lang=... / font=... in launcher.ini: the system
+     * language the game sees (jp, en, ko, cht, chs or a numeric
+     * CELL_SYSUTIL_LANG_*) and a CJK font face/file. Empty keeps the region
+     * defaults (Asia: Traditional Chinese + Microsoft YaHei/SimSun). */
+    {
+        wchar_t lang[MAXP];
+        const size_t n = GetPrivateProfileStringW(L"game", L"system_lang", L"", lang, MAXP, g_ini);
+        if (n && lang[0]) SetEnvironmentVariableW(L"TJ_SYSTEM_LANG", lang);
+        const size_t fn = GetPrivateProfileStringW(L"game", L"font", L"", lang, MAXP, g_ini);
+        if (fn && lang[0]) SetEnvironmentVariableW(L"TJ_FONT_FILE", lang);
+    }
 
     static const wchar_t* recommended[][2] = {
         { L"TJ_AUDIO_BUFFER_MS", L"60" },       { L"TJ_AUDIO_MMCSS", L"1" },

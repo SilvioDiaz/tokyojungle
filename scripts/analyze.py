@@ -28,6 +28,9 @@ INPUT_DIR = PROJECT_ROOT / "input"
 OUTPUT_DIR = PROJECT_ROOT / "generated"
 CONFIG_FILE = PROJECT_ROOT / "config" / "tokyojungle.toml"
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import tj_region  # noqa: E402
+
 
 def find_tools_dir() -> Path:
     """Locate the ps3recomp tools directory."""
@@ -81,10 +84,9 @@ def check_prerequisites() -> bool:
         print("You must provide a decrypted ELF from your own copy of Tokyo Jungle.")
         print("Use RPCS3's built-in decryption or another tool to decrypt EBOOT.BIN -> EBOOT.ELF")
         print()
-        print("Expected game IDs:")
-        print("  NPUA80523 (NA Digital)")
-        print("  BCAS20219 (JP Disc)")
-        print("  NPEA00421 (EU Digital)")
+        print("Supported releases (config/regions.json):")
+        for key, region in tj_region.load_config()["regions"].items():
+            print(f"  {key}: {region.get('name', '')}")
         return False
 
     # Check file size sanity (PS3 ELFs are typically several MB)
@@ -114,6 +116,11 @@ def main():
     # Prerequisites
     if not check_prerequisites():
         return 1
+
+    region = tj_region.select_region()
+    print(f"Region: {region['key']} ({region.get('name', '')})")
+    if tj_region.write_header(region):
+        print("Updated src/tj_region_config.h")
 
     tools_dir = args.tools_dir or find_tools_dir()
     print(f"Using tools from: {tools_dir}")

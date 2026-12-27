@@ -1,0 +1,719 @@
+{
+  "schema": 1,
+  "default_region": "NPUA80523",
+  "regions": {
+    "NPUA80523": {
+      "title_ids": [
+        "NPUA80523"
+      ],
+      "aliases": [],
+      "name": "North America (PSN, NPUA80523)",
+      "eboot_sha256": "a37e53c916d1320e0ef7c74dab5d83ca8828bab4c20d5c2fc131b256220172fd",
+      "elf_sha256": "6d253f6429485b43b816fd6884611377626ee95db5dd9200ea58395c93a0812d",
+      "elf_size": 3876648,
+      "toc": "00359220",
+      "code_end": "00336268",
+      "data_end": "003BED80",
+      "name_table": [
+        "0025FD20",
+        "0025FE9C"
+      ],
+      "descriptor_ranges": [
+        [
+          "00010000",
+          "00336268"
+        ],
+        [
+          "00340000",
+          "003BED80"
+        ]
+      ],
+      "spu_images": {
+        "animationjob16": [
+          "29E900",
+          40896
+        ],
+        "geometryjob17": [
+          "2A8900",
+          48032
+        ],
+        "socjob13": [
+          "2B4500",
+          6352
+        ],
+        "survivaljob18": [
+          "2B5E00",
+          4544
+        ],
+        "task7000": [
+          "2B7000",
+          10708
+        ],
+        "task9A00": [
+          "2B9A00",
+          33876
+        ],
+        "socjob": [
+          "2C3600",
+          64912
+        ],
+        "socjob5": [
+          "2D3400",
+          13840
+        ],
+        "socjob7": [
+          "2D6A80",
+          17424
+        ],
+        "socjob9": [
+          "2DAF00",
+          72464
+        ],
+        "socjob3": [
+          "2ECA80",
+          34704
+        ],
+        "socjob6": [
+          "2F5280",
+          19488
+        ],
+        "socjob8": [
+          "2F9F00",
+          24720
+        ],
+        "socjob11": [
+          "300000",
+          25232
+        ],
+        "socjob4": [
+          "306300",
+          9488
+        ],
+        "socjob12": [
+          "308880",
+          46928
+        ],
+        "socjob10": [
+          "314000",
+          20624
+        ],
+        "socjob2": [
+          "319100",
+          53408
+        ]
+      },
+      "vector_compare": {
+        "manifest": "scripts/vector_compare_record.json",
+        "sentinel": "00133B64",
+        "expected": {
+          "==": 423,
+          ">=": 19,
+          ">": 136
+        },
+        "expected_record": {
+          "==": 48,
+          ">=": 19,
+          ">": 105
+        }
+      },
+      "vector_minmax": {
+        "<": 41,
+        ">": 39
+      },
+      "ref_wait": {
+        "func": "001F8C4C",
+        "start": "001F8C4C",
+        "end": "001F8CCC",
+        "original_hash": "bfb0087c4e776fa9130330322ce845cf4af569c53fa764d6f660753a536d36fa",
+        "callees": [
+          "001F8CCC",
+          "001F8BF4",
+          "0025DD40"
+        ],
+        "loop_label": "001F8C98"
+      },
+      "hooks": {
+        "heap": {
+          "malloc": "0024DDC0",
+          "free": "0024DD94",
+          "free_internal": "0024DCBC",
+          "memalign": "0024DCEC",
+          "realloc": "0024DD24",
+          "abort": "0023E380",
+          "pure_virtual": "0025279C"
+        },
+        "vrfiz": [
+          "0013293C",
+          "00132A2C"
+        ],
+        "task_wake": "0025C904",
+        "task_signal": "0025CA9C",
+        "task_signal_lr": "0025CAE4",
+        "task_signal_callee": "0025EA20",
+        "completion_wait": "0025CA50",
+        "completion_wait_exit_label": "0025CA88",
+        "completion_wait_poll_label": "0025CA70",
+        "scene_state": "001F0BC0",
+        "scene_join_lr": "001F0EBC",
+        "title_gate_scene_lr": "001F0E40",
+        "title_gate_scene_callee": "001EFF74",
+        "fade_state": "00183524",
+        "fade_trace_sites": [
+          [
+            "0018355C",
+            "001834FC"
+          ],
+          [
+            "001835AC",
+            "00181F38"
+          ],
+          [
+            "001836C4",
+            "00183340"
+          ]
+        ],
+        "no_media_complete": "001EFC5C",
+        "title_state": "001E7404",
+        "title_gate_input_lr": "001E93E8",
+        "title_gate_input_callee": "0011FF50",
+        "main_menu_gate_branch": "if ((!((ctx->cr >> 0) & 2))) goto loc_001E9190;",
+        "geometry_producer": [
+          "0008C660",
+          "0008922C",
+          "00083B8C",
+          "001FCC5C"
+        ],
+        "geometry_lr": "00089704",
+        "mlaa_skip": "00153834",
+        "prompt_text": "00198590",
+        "font_queue": "001C0540",
+        "font_queue_draw_label": "loc_001C05C4",
+        "depth_emit": "001F9828",
+        "depth_emit_label": "loc_001F9878",
+        "depth_owner_caller": "0019AD2C",
+        "title_actor_lr": "001F10E8",
+        "title_callback_func": "001F2D3C",
+        "physics_return_lr": "0011E1B0",
+        "physics_outer_func": "0011C56C",
+        "physics_outer_alt_func": "0014BA68",
+        "loader_result_owners": [
+          "001EF9C0",
+          "001EFC5C"
+        ],
+        "ref_wait": "001F8C4C",
+        "scene_join_callee": "0017C0E4"
+      },
+      "data": {
+        "fade_singleton_toc_off": "1328",
+        "scene_title_menu_toc_off": "135C",
+        "scene_gate_toc_offs": [
+          "1308",
+          "1324",
+          "1328",
+          "1378"
+        ],
+        "fade_gfx_toc_off": "-C80",
+        "title_confirm_map_toc_off": "8CC",
+        "title_callback_holder_toc_off": "1550",
+        "savedata_dir_prefix": "NPUA80523-AUTO-",
+        "default_system_lang": 1,
+        "default_font_candidates": [
+          "YuGothM.ttc",
+          "msgothic.ttc",
+          "segoeui.ttf"
+        ],
+        "save_probe": {
+          "starter_opd": "0034C210",
+          "worker_opd": "0034C248",
+          "starter_link_ea": "003591F8",
+          "starter_code": "001AC41C",
+          "worker_code": "001ACEB8",
+          "profile_link_ea": "0035925C",
+          "profile_object": "00BCC1E0",
+          "profile_flag0": "00BCC308",
+          "profile_flag1": "00BCC30C"
+        },
+        "completion_wait_prologue": [
+          "uint64_t _cs_29 = ctx->gpr[29];",
+          "uint64_t _cs_31 = ctx->gpr[31];",
+          "vm_write64(ctx->gpr[1] + -0x8, ctx->gpr[31]);",
+          "ctx->gpr[0] = ctx->lr;",
+          "vm_write64(ctx->gpr[1] + -0x18, ctx->gpr[29]);"
+        ]
+      },
+      "address_map": {
+        "00010230": "00010230",
+        "00083B8C": "00083B8C",
+        "00085988": "00085988",
+        "00085AF0": "00085AF0",
+        "0008922C": "0008922C",
+        "00089704": "00089704",
+        "0008C660": "0008C660",
+        "00091550": "00091550",
+        "00091584": "00091584",
+        "000BBCB0": "000BBCB0",
+        "000C9F20": "000C9F20",
+        "000D01C0": "000D01C0",
+        "000F8CF0": "000F8CF0",
+        "0013293C": "0013293C",
+        "00132A2C": "00132A2C",
+        "00133B64": "00133B64",
+        "00153834": "00153834",
+        "0015F20C": "0015F20C",
+        "001824F0": "001824F0",
+        "00183524": "00183524",
+        "0018355C": "0018355C",
+        "001835AC": "001835AC",
+        "001836C4": "001836C4",
+        "00198590": "00198590",
+        "0019C470": "0019C470",
+        "0019C4C8": "0019C4C8",
+        "001AC41C": "001AC41C",
+        "001ACEB8": "001ACEB8",
+        "001C0540": "001C0540",
+        "001E1854": "001E1854",
+        "001E1898": "001E1898",
+        "001E7404": "001E7404",
+        "001E93E8": "001E93E8",
+        "001EF9C0": "001EF9C0",
+        "001EF9FC": "001EF9FC",
+        "001EFA18": "001EFA18",
+        "001EFA2C": "001EFA2C",
+        "001EFA50": "001EFA50",
+        "001EFAD0": "001EFAD0",
+        "001EFAE8": "001EFAE8",
+        "001EFB0C": "001EFB0C",
+        "001EFC5C": "001EFC5C",
+        "001EFCA8": "001EFCA8",
+        "001EFCC4": "001EFCC4",
+        "001EFD08": "001EFD08",
+        "001EFD30": "001EFD30",
+        "001EFD8C": "001EFD8C",
+        "001EFDB8": "001EFDB8",
+        "001EFDE8": "001EFDE8",
+        "001F0BC0": "001F0BC0",
+        "001F0E40": "001F0E40",
+        "001F0EBC": "001F0EBC",
+        "001FCC5C": "001FCC5C",
+        "0023E380": "0023E380",
+        "0024DCBC": "0024DCBC",
+        "0024DCEC": "0024DCEC",
+        "0024DD24": "0024DD24",
+        "0024DD94": "0024DD94",
+        "0024DDC0": "0024DDC0",
+        "0025279C": "0025279C",
+        "0025C904": "0025C904",
+        "0025CA50": "0025CA50",
+        "0025CA9C": "0025CA9C",
+        "0025CAE4": "0025CAE4",
+        "0017C0E4": "0017C0E4",
+        "001EFF74": "001EFF74",
+        "001834FC": "001834FC",
+        "00181F38": "00181F38",
+        "00183340": "00183340",
+        "0011FF50": "0011FF50",
+        "0025EA20": "0025EA20",
+        "0025CA88": "0025CA88",
+        "0025CA70": "0025CA70",
+        "001C05C4": "001C05C4",
+        "001F9878": "001F9878",
+        "001F2D3C": "001F2D3C",
+        "0011E1B0": "0011E1B0",
+        "0011C56C": "0011C56C",
+        "0014BA68": "0014BA68",
+        "0019AD2C": "0019AD2C",
+        "001F10E8": "001F10E8",
+        "001F8C4C": "001F8C4C",
+        "001F8C8C": "001F8C8C",
+        "001F8CCC": "001F8CCC",
+        "001F8BF4": "001F8BF4",
+        "0025DD40": "0025DD40",
+        "001F8C98": "001F8C98",
+        "001F9828": "001F9828",
+        "0024DE14": "0024DE14",
+        "002448EC": "002448EC",
+        "00248C8C": "00248C8C",
+        "00249298": "00249298",
+        "00010200": "00010200",
+        "0025FB00": "0025FB00",
+        "0025FB40": "0025FB40",
+        "0025FB60": "0025FB60",
+        "0025FB80": "0025FB80",
+        "0025FBC0": "0025FBC0",
+        "0025FC00": "0025FC00",
+        "0025FC20": "0025FC20",
+        "0025FC40": "0025FC40",
+        "002B8900": "002B8900",
+        "00342130": "00342130",
+        "003428F0": "003428F0",
+        "0034C210": "0034C210",
+        "0034C214": "0034C214",
+        "0034C248": "0034C248",
+        "0034C24C": "0034C24C",
+        "003591F8": "003591F8",
+        "00359220": "00359220",
+        "0035925C": "0035925C",
+        "0035BCB8": "0035BCB8"
+      }
+    },
+    "NPHA80203": {
+      "title_ids": [
+        "NPHA80203",
+        "BCAS20233"
+      ],
+      "aliases": [],
+      "name": "Asia (NPHA80203 PSN / BCAS20233 disc, Chinese & Korean)",
+      "eboot_sha256": "c7624ac80a1f9301c951f637bb95e87aac69e9c523003428b656607269e591d9",
+      "elf_sha256": "3bd39981ea90e504e29276855c3abc8a0dbf697ba4d7d3cd49547c70b44236c3",
+      "elf_size": 3876472,
+      "toc": "00359220",
+      "code_end": "00335CE8",
+      "data_end": "003BECD0",
+      "name_table": [
+        "0025F784",
+        "0025FDF8"
+      ],
+      "descriptor_ranges": [
+        [
+          "00010000",
+          "00335CE8"
+        ],
+        [
+          "00340000",
+          "003BECD0"
+        ]
+      ],
+      "spu_images": {
+        "animationjob16": [
+          "29E380",
+          40896
+        ],
+        "geometryjob17": [
+          "2A8380",
+          48032
+        ],
+        "socjob13": [
+          "2B3F80",
+          6352
+        ],
+        "survivaljob18": [
+          "2B5880",
+          4544
+        ],
+        "task7000": [
+          "2B6A80",
+          10708
+        ],
+        "task9A00": [
+          "2B9480",
+          33876
+        ],
+        "socjob": [
+          "2C3080",
+          64912
+        ],
+        "socjob5": [
+          "2D2E80",
+          13840
+        ],
+        "socjob7": [
+          "2D6500",
+          17424
+        ],
+        "socjob9": [
+          "2DA980",
+          72464
+        ],
+        "socjob3": [
+          "2EC500",
+          34704
+        ],
+        "socjob6": [
+          "2F4D00",
+          19488
+        ],
+        "socjob8": [
+          "2F9980",
+          24720
+        ],
+        "socjob11": [
+          "2FFA80",
+          25232
+        ],
+        "socjob4": [
+          "305D80",
+          9488
+        ],
+        "socjob12": [
+          "308300",
+          46928
+        ],
+        "socjob10": [
+          "313A80",
+          20624
+        ],
+        "socjob2": [
+          "318B80",
+          53408
+        ]
+      },
+      "vector_compare": {
+        "manifest": "scripts/vector_compare_record_asia.json",
+        "sentinel": "00133AF8",
+        "expected": {
+          "==": 423,
+          ">=": 19,
+          ">": 136
+        },
+        "expected_record": {
+          "==": 48,
+          ">=": 19,
+          ">": 105
+        }
+      },
+      "vector_minmax": {
+        "<": 41,
+        ">": 39
+      },
+      "ref_wait": {
+        "func": "001F86D8",
+        "start": "001F86D8",
+        "end": "001F8758",
+        "original_hash": "26f5ad56dd06dabbb6037ffadefee56e801ed74568ef9c1a30ec63b5352ef3d8",
+        "callees": [
+          "001F8758",
+          "001F8680",
+          "0025D7A4"
+        ],
+        "loop_label": "001F8724"
+      },
+      "hooks": {
+        "heap": {
+          "malloc": "0024D850",
+          "free": "0024D824",
+          "free_internal": "0024D74C",
+          "memalign": "0024D77C",
+          "realloc": "0024D7B4",
+          "abort": "0023DE0C",
+          "pure_virtual": "0025222C"
+        },
+        "vrfiz": [
+          "001328D0",
+          "001329C0"
+        ],
+        "task_wake": "0025C368",
+        "task_signal": "0025C500",
+        "task_signal_lr": "0025C548",
+        "task_signal_callee": "0025E484",
+        "completion_wait": "0025C4B4",
+        "completion_wait_exit_label": "0025C4EC",
+        "completion_wait_poll_label": "0025C4D4",
+        "scene_state": "001F0654",
+        "scene_join_lr": "001F0950",
+        "title_gate_scene_lr": "001F08D4",
+        "title_gate_scene_callee": "001EFA30",
+        "fade_state": "00183320",
+        "fade_trace_sites": [
+          [
+            "00183358",
+            "001832F8"
+          ],
+          [
+            "001833A8",
+            "00181D34"
+          ],
+          [
+            "001834C0",
+            "0018313C"
+          ]
+        ],
+        "no_media_complete": "001EF718",
+        "title_state": "001E6F54",
+        "title_gate_input_lr": "001E8E34",
+        "title_gate_input_callee": "0011FEE4",
+        "main_menu_gate_branch": null,
+        "geometry_producer": [
+          "0008C694",
+          "00089260",
+          "00083BC0",
+          "001FC6E8"
+        ],
+        "geometry_lr": "00089738",
+        "mlaa_skip": "00153668",
+        "prompt_text": "0019838C",
+        "font_queue": "001C02CC",
+        "font_queue_draw_label": "loc_001C0350",
+        "depth_emit": "001F92B4",
+        "depth_emit_label": "loc_001F9304",
+        "depth_owner_caller": "0019AB28",
+        "title_actor_lr": "001F0B7C",
+        "title_callback_func": "001F27C8",
+        "physics_return_lr": "0011E144",
+        "physics_outer_func": "0011C500",
+        "physics_outer_alt_func": "0014B9FC",
+        "loader_result_owners": [
+          "001EF47C",
+          "001EF718"
+        ],
+        "ref_wait": "001F86D8",
+        "scene_join_callee": "0017BEE0"
+      },
+      "data": {
+        "fade_singleton_toc_off": "12F0",
+        "scene_title_menu_toc_off": "1324",
+        "scene_gate_toc_offs": [
+          "12D0",
+          "12EC",
+          "12F0",
+          "1340"
+        ],
+        "fade_gfx_toc_off": "-C98",
+        "title_confirm_map_toc_off": "8B4",
+        "title_callback_holder_toc_off": "1550",
+        "savedata_dir_prefix": "BCAS20233-AUTO-",
+        "default_system_lang": 10,
+        "default_font_candidates": [
+          "msyh.ttc",
+          "simsun.ttc",
+          "simhei.ttf",
+          "msjh.ttc",
+          "YuGothM.ttc",
+          "segoeui.ttf"
+        ],
+        "save_probe": {
+          "starter_opd": "0034C210",
+          "worker_opd": "0034C248",
+          "starter_link_ea": "003591E0",
+          "starter_code": "001AC1C4",
+          "worker_code": "001ACC60",
+          "profile_link_ea": "00359244",
+          "profile_object": "00BCC160",
+          "profile_flag0": "00BCC288",
+          "profile_flag1": "00BCC28C"
+        },
+        "completion_wait_prologue": [
+          "uint64_t _cs_29 = ctx->gpr[29];",
+          "uint64_t _cs_31 = ctx->gpr[31];",
+          "vm_write64(ctx->gpr[1] + -0x8, ctx->gpr[31]);",
+          "ctx->gpr[0] = ctx->lr;",
+          "vm_write64(ctx->gpr[1] + -0x18, ctx->gpr[29]);",
+          "vm_write64(ctx->gpr[1] + 0x10, ctx->gpr[0]);"
+        ]
+      },
+      "address_map": {
+        "00010230": "00010230",
+        "00083B8C": "00083BC0",
+        "00085988": "000859BC",
+        "00085AF0": "00085B24",
+        "0008922C": "00089260",
+        "00089704": "00089738",
+        "0008C660": "0008C694",
+        "00091550": "00091584",
+        "00091584": "000915B8",
+        "000BBCB0": "000BBCE4",
+        "000C9F20": "000C9F54",
+        "000D01C0": "000D01F4",
+        "000F8CF0": "000F8C58",
+        "0013293C": "001328D0",
+        "00132A2C": "001329C0",
+        "00133B64": "00133AF8",
+        "00153834": "00153668",
+        "0015F20C": "0015F008",
+        "001824F0": "001822EC",
+        "00183524": "00183320",
+        "0018355C": "00183358",
+        "001835AC": "001833A8",
+        "001836C4": "001834C0",
+        "00198590": "0019838C",
+        "0019C470": "0019C26C",
+        "0019C4C8": "0019C2C4",
+        "001AC41C": "001AC1C4",
+        "001ACEB8": "001ACC60",
+        "001C0540": "001C02CC",
+        "001E1854": "001E1654",
+        "001E1898": "001E1698",
+        "001E7404": "001E6F54",
+        "001E93E8": "001E8E34",
+        "001EF9C0": "001EF47C",
+        "001EF9FC": "001EF4B8",
+        "001EFA18": "001EF4D4",
+        "001EFA2C": "001EF4E8",
+        "001EFA50": "001EF50C",
+        "001EFAD0": "001EF58C",
+        "001EFAE8": "001EF5A4",
+        "001EFB0C": "001EF5C8",
+        "001EFC5C": "001EF718",
+        "001EFCA8": "001EF764",
+        "001EFCC4": "001EF780",
+        "001EFD08": "001EF7C4",
+        "001EFD30": "001EF7EC",
+        "001EFD8C": "001EF848",
+        "001EFDB8": "001EF874",
+        "001EFDE8": "001EF8A4",
+        "001F0BC0": "001F0654",
+        "001F0E40": "001F08D4",
+        "001F0EBC": "001F0950",
+        "001FCC5C": "001FC6E8",
+        "0023E380": "0023DE0C",
+        "0024DCBC": "0024D74C",
+        "0024DCEC": "0024D77C",
+        "0024DD24": "0024D7B4",
+        "0024DD94": "0024D824",
+        "0024DDC0": "0024D850",
+        "0025279C": "0025222C",
+        "0025C904": "0025C368",
+        "0025CA50": "0025C4B4",
+        "0025CA9C": "0025C500",
+        "0025CAE4": "0025C548",
+        "0017C0E4": "0017BEE0",
+        "001EFF74": "001EFA30",
+        "001834FC": "001832F8",
+        "00181F38": "00181D34",
+        "00183340": "0018313C",
+        "0011FF50": "0011FEE4",
+        "0025EA20": "0025E484",
+        "0025CA88": "0025C4EC",
+        "0025CA70": "0025C4D4",
+        "001C05C4": "001C0350",
+        "001F9878": "001F9304",
+        "001F2D3C": "001F27C8",
+        "0011E1B0": "0011E144",
+        "0011C56C": "0011C500",
+        "0014BA68": "0014B9FC",
+        "0019AD2C": "0019AB28",
+        "001F10E8": "001F0B7C",
+        "001F8C4C": "001F86D8",
+        "001F8C8C": "001F86F8",
+        "001F8CCC": "001F8758",
+        "001F8BF4": "001F8680",
+        "0025DD40": "0025D7A4",
+        "001F8C98": "001F8724",
+        "001F9828": "001F92B4",
+        "0024DE14": "0024D8A4",
+        "002448EC": "00244378",
+        "00248C8C": "00248718",
+        "00249298": "00248D28",
+        "00010200": "00010200",
+        "0025FB00": "0025F564",
+        "0025FB40": "0025F5A4",
+        "0025FB60": "0025F5C4",
+        "0025FB80": "0025F5E4",
+        "0025FBC0": "0025F624",
+        "0025FC00": "0025F664",
+        "0025FC20": "0025F684",
+        "0025FC40": "0025F6A4",
+        "002B8900": "002B8900",
+        "00342130": "00342130",
+        "003428F0": "003428F0",
+        "0034C210": "0034C210",
+        "0034C214": "0034C214",
+        "0034C248": "0034C248",
+        "0034C24C": "0034C24C",
+        "003591F8": "003591E0",
+        "00359220": "00359220",
+        "0035925C": "00359244",
+        "0035BCB8": "0035BCB8"
+      }
+    }
+  }
+}

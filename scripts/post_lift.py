@@ -11,35 +11,43 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import tj_region  # noqa: E402
+
+_REGION = tj_region.select_region(required=False)
+_H = _REGION["hooks"]
+_DATA = _REGION["data"]
 RECOMP_GLOB = os.path.join(ROOT, "generated", "ppu_recomp_*.cpp")
 SIG = re.compile(r"void func_([0-9A-F]{8})\(ppu_context\* ctx\) \{\s*$")
 
 CRT_SKIPS = {}
-HEAP_PATCHES = {
-    "0024DDC0": ("tj_heap_malloc", "malloc"),
-    "0024DD94": ("tj_heap_free", "free"),
-    "0024DCBC": ("tj_heap_free", "free (realloc-internal)"),
-    "0024DCEC": ("tj_heap_memalign", "memalign"),
-    "0024DD24": ("tj_heap_realloc", "realloc"),
-    "0023E380": ("tj_abort", "abort"),
-    "0025279C": ("tj_pure_virtual", "__cxa_pure_virtual"),
-}
-VRFIZ_PATCHES = {
-    "0013293C": (
+_HEAP_DEFS = (
+    ("malloc", "tj_heap_malloc", "malloc"),
+    ("free", "tj_heap_free", "free"),
+    ("free_internal", "tj_heap_free", "free (realloc-internal)"),
+    ("memalign", "tj_heap_memalign", "memalign"),
+    ("realloc", "tj_heap_realloc", "realloc"),
+    ("abort", "tj_abort", "abort"),
+    ("pure_virtual", "tj_pure_virtual", "__cxa_pure_virtual"),
+)
+HEAP_PATCHES = {_H["heap"][key]: (symbol, name) for key, symbol, name in _HEAP_DEFS}
+_VRFIZ_DEFS = (
+    (
         "/* TODO: vrfiz v0, v0, v1 */;",
         "{ float b[4],d[4]; ppu_vldf4(&ctx->vr[1],b); for(int i=0;i<4;i++) d[i]=truncf(b[i]); ppu_vstf4(&ctx->vr[0],d); } /* tj-ppu-vrfiz */;",
     ),
-    "00132A2C": (
+    (
         "/* TODO: vrfiz v1, v0, v13 */;",
         "{ float b[4],d[4]; ppu_vldf4(&ctx->vr[13],b); for(int i=0;i<4;i++) d[i]=truncf(b[i]); ppu_vstf4(&ctx->vr[1],d); } /* tj-ppu-vrfiz */;",
     ),
-}
+)
+VRFIZ_PATCHES = {addr: _VRFIZ_DEFS[i] for i, addr in enumerate(_H["vrfiz"])}
 
 # Generated vminfp/vmaxfp sites used host-endian float aliases directly over
 # big-endian guest vector storage. Keep this exact to avoid changing any other
 # vector operation during the targeted repair pass.
 VECTOR_MINMAX_MARK = "/* tj-ppu-vminmax-be */"
-VECTOR_MINMAX_EXPECTED = {"<": 41, ">": 39}
+VECTOR_MINMAX_EXPECTED = dict(_REGION["vector_minmax"])
 RAW_VECTOR_MINMAX_RE = re.compile(
     r"(?m)^(?P<indent>\s*)\{ float\* d=\(float\*\)&ctx->vr\[(?P<d>\d+)\]; "
     r"float\* a=\(float\*\)&ctx->vr\[(?P<a>\d+)\]; "
@@ -56,7 +64,7 @@ MARKED_VECTOR_MINMAX_RE = re.compile(
     r"ppu_vstf4\(&ctx->vr\[\d+\],d\); \} /\* tj-ppu-vminmax-be \*/"
 )
 
-TASK_WAKE_ADDR = "0025C904"
+TASK_WAKE_ADDR = _H["task_wake"]
 TASK_WAKE_MARK = "/* tj-spu-task-group-wake */"
 TASK_WAKE_AFTER = "vm_write32(ctx->gpr[3] + 0x2C, ctx->gpr[0]);"
 TASK_WAKE_PRE_CLEAR_MARK = "/* tj-spu-task-group-reservation-write */"
@@ -64,14 +72,22 @@ TASK_WAKE_PRE_CLEAR_DECL = "extern void tj_publish_spu_task_group_write(uint32_t
 TASK_WAKE_PRE_CLEAR_CALL = "tj_publish_spu_task_group_write((uint32_t)ctx->gpr[3]);"
 TASK_WAKE_DECL = "extern void tj_signal_spu_task_group(uint32_t);"
 TASK_WAKE_CALL = "tj_signal_spu_task_group((uint32_t)ctx->gpr[3]);"
-TASK_SIGNAL_ADDR = "0025CA9C"
+TASK_SIGNAL_ADDR = _H["task_signal"]
 TASK_SIGNAL_MARK = "/* tj-spu-task-signal-substitution */"
-TASK_SIGNAL_CALL = "ctx->lr = 0x0025CAE4; func_0025EA20(ctx); DRAIN_TRAMPOLINE(ctx);"
-COMPLETION_WAIT_ADDR = "0025CA50"
+TASK_SIGNAL_LR = _H["task_signal_lr"]
+TASK_SIGNAL_CALLEE = _H["task_signal_callee"]
+TASK_SIGNAL_CALL = ("ctx->lr = 0x%s; func_%s(ctx); DRAIN_TRAMPOLINE(ctx);" %
+                    (TASK_SIGNAL_LR, TASK_SIGNAL_CALLEE))
+COMPLETION_WAIT_ADDR = _H["completion_wait"]
 COMPLETION_WAIT_MARK = "/* tj-spu-completion-wait-trace */"
-COMPLETION_WAIT_ENTRY_AFTER = "if ((!((ctx->cr >> 0) & 2))) goto loc_0025CA88;"
+WAIT_EXIT_LOC = _H["completion_wait_exit_label"]
+WAIT_POLL_LOC = _H["completion_wait_poll_label"]
+WAIT_EXIT_LABEL = "loc_%s:" % WAIT_EXIT_LOC
+WAIT_LOOP_BRANCH = "if (((ctx->cr >> 0) & 2)) goto loc_%s;" % WAIT_POLL_LOC
+WAIT_EXIT_GOTO = "goto loc_%s;" % WAIT_EXIT_LOC
+COMPLETION_WAIT_ENTRY_AFTER = "if ((!((ctx->cr >> 0) & 2))) goto loc_%s;" % WAIT_EXIT_LOC
 COMPLETION_WAIT_POLL_AFTER = "ctx->gpr[29] = vm_read32(ctx->gpr[31] + 0x2C);"
-COMPLETION_WAIT_EXIT_LABEL = "loc_0025CA88:"
+COMPLETION_WAIT_EXIT_LABEL = WAIT_EXIT_LABEL
 COMPLETION_WAIT_INITIAL_READ = "ctx->gpr[0] = vm_read32(ctx->gpr[3] + 0x2C);"
 COMPLETION_WAIT_LIFECYCLE_BEGIN_DECL = "extern uint32_t tj_spu_completion_wait_begin(uint32_t);"
 COMPLETION_WAIT_LIFECYCLE_END_DECL = "extern void tj_spu_completion_wait_end(uint32_t);"
@@ -80,43 +96,38 @@ COMPLETION_WAIT_LIFECYCLE_ACTIVE = "tj_completion_wait_lifecycle_active = ((uint
 COMPLETION_WAIT_LIFECYCLE_END = "if (tj_completion_wait_lifecycle_active) tj_spu_completion_wait_end((uint32_t)ctx->gpr[31]);"
 COMPLETION_WAIT_LEGACY_BEGIN = "uint32_t tj_completion_wait_completion = tj_spu_completion_wait_begin((uint32_t)ctx->gpr[31]);"
 COMPLETION_WAIT_LEGACY_ACTIVE = "tj_completion_wait_lifecycle_active = true;"
-COMPLETION_WAIT_LEGACY_RECHECK = "if (tj_completion_wait_completion != 0) goto loc_0025CA88;"
-COMPLETION_WAIT_PROLOGUE = [
-    "uint64_t _cs_29 = ctx->gpr[29];",
-    "uint64_t _cs_31 = ctx->gpr[31];",
-    "vm_write64(ctx->gpr[1] + -0x8, ctx->gpr[31]);",
-    "ctx->gpr[0] = ctx->lr;",
-    "vm_write64(ctx->gpr[1] + -0x18, ctx->gpr[29]);",
-]
-SCENE_STATE_ADDR = "001F0BC0"
+COMPLETION_WAIT_LEGACY_RECHECK = "if (tj_completion_wait_completion != 0) goto loc_%s;" % WAIT_EXIT_LOC
+COMPLETION_WAIT_PROLOGUE = list(_DATA["completion_wait_prologue"])
+SCENE_STATE_ADDR = _H["scene_state"]
 SCENE_STATE_MARK = "/* tj-survival-scene-state */"
-SCENE_JOIN_AFTER = "ctx->lr = 0x001F0EBC; func_0017C0E4(ctx); DRAIN_TRAMPOLINE(ctx);"
+SCENE_JOIN_AFTER = ("ctx->lr = 0x%s; func_%s(ctx); DRAIN_TRAMPOLINE(ctx);" %
+                    (_H["scene_join_lr"], _H["scene_join_callee"]))
 TITLE_GATE_SCENE_KEY = "title-gate-scene-evidence"
 TITLE_GATE_SCENE_MARK = "/* tj-title-scene-evidence */"
-TITLE_GATE_SCENE_CALL = "ctx->lr = 0x001F0E40; func_001EFF74(ctx); DRAIN_TRAMPOLINE(ctx);"
+TITLE_GATE_SCENE_CALL = ("ctx->lr = 0x%s; func_%s(ctx); DRAIN_TRAMPOLINE(ctx);" %
+                         (_H["title_gate_scene_lr"], _H["title_gate_scene_callee"]))
 TITLE_GATE_SCENE_NORMALIZE = "ctx->gpr[3] = (uint64_t)ppc_rlwinm((uint32_t)ctx->gpr[3], 0, 24, 31);"
-FADE_STATE_ADDR = "00183524"
+FADE_STATE_ADDR = _H["fade_state"]
 FADE_STATE_MARK = "/* tj-survival-fade-state */"
-FADE_TRACE_SITES = {
-    "ctx->lr = 0x0018355C; func_001834FC(ctx); DRAIN_TRAMPOLINE(ctx);": 1,
-    "ctx->lr = 0x001835AC; func_00181F38(ctx); DRAIN_TRAMPOLINE(ctx);": 2,
-    "ctx->lr = 0x001836C4; func_00183340(ctx); DRAIN_TRAMPOLINE(ctx);": 3,
-    "vm_write8(ctx->gpr[31] + 0x2C, ctx->gpr[25]);": 4,
-}
-NO_MEDIA_COMPLETE_ADDR = "001EFC5C"
+FADE_TRACE_SITES = {}
+for _i, (_lr, _callee) in enumerate(_H["fade_trace_sites"]):
+    FADE_TRACE_SITES["ctx->lr = 0x%s; func_%s(ctx); DRAIN_TRAMPOLINE(ctx);" % (_lr, _callee)] = _i + 1
+FADE_TRACE_SITES["vm_write8(ctx->gpr[31] + 0x2C, ctx->gpr[25]);"] = 4
+NO_MEDIA_COMPLETE_ADDR = _H["no_media_complete"]
 NO_MEDIA_COMPLETE_MARK = "/* tj-cellSail-no-media-complete */"
-TITLE_STATE_ADDR = "001E7404"
+TITLE_STATE_ADDR = _H["title_state"]
 TITLE_STATE_MARK = "/* tj-title-menu-state-v2 */"
 TITLE_STATE_LEGACY_MARK = "/* tj-title-menu-state */"
 TITLE_STATE_RETURN_AFTER = "ctx->lr = ctx->gpr[0];"
 TITLE_GATE_INPUT_KEY = "title-gate-input-poll"
 TITLE_GATE_INPUT_MARK = "/* tj-title-ready-input-poll */"
-TITLE_GATE_INPUT_NEXT = "ctx->lr = 0x001E93E8; func_0011FF50(ctx); DRAIN_TRAMPOLINE(ctx);"
+TITLE_GATE_INPUT_NEXT = ("ctx->lr = 0x%s; func_%s(ctx); DRAIN_TRAMPOLINE(ctx);" %
+                         (_H["title_gate_input_lr"], _H["title_gate_input_callee"]))
 TITLE_GATE_INPUT_DECL = "extern void tj_title_ready_input_poll(ppu_context*, uint32_t, uint32_t);"
 TITLE_GATE_INPUT_CALL = "tj_title_ready_input_poll(ctx, (uint32_t)ctx->gpr[31], (uint32_t)ctx->gpr[24]);"
 MAIN_MENU_GATE_KEY = "main-menu-gate-input-poll"
 MAIN_MENU_GATE_MARK = "/* tj-main-menu-ready-input-poll */"
-MAIN_MENU_GATE_BRANCH = "if ((!((ctx->cr >> 0) & 2))) goto loc_001E9190;"
+MAIN_MENU_GATE_BRANCH = _H.get("main_menu_gate_branch")
 MAIN_MENU_GATE_NEXT = "ctx->gpr[0] = vm_read8(ctx->gpr[24] + 0x0);"
 MAIN_MENU_GATE_DECL = "extern void tj_main_menu_ready_input_poll(ppu_context*, uint32_t, uint32_t);"
 MAIN_MENU_GATE_CALL = "tj_main_menu_ready_input_poll(ctx, (uint32_t)ctx->gpr[31], (uint32_t)ctx->gpr[24]);"
@@ -193,8 +204,7 @@ def patch_vector_minmax_files(files):
     return sum(patch_vector_minmax_file(path) for path in files)
 
 
-GEOMETRY_PRODUCER_SITES = {"0008C660": 0, "0008922C": 1, "00083B8C": 2,
-                           "001FCC5C": 3}
+GEOMETRY_PRODUCER_SITES = {addr: i for i, addr in enumerate(_H["geometry_producer"])}
 
 
 def patch_geometry_producer_file(path):
@@ -230,7 +240,7 @@ def patch_geometry_producer_file(path):
     return changed
 
 
-MLAA_SKIP_ADDR = "00153834"
+MLAA_SKIP_ADDR = _H["mlaa_skip"]
 MLAA_SKIP_LINES = (
     "        /* tj-mlaa-skip */",
     "        extern bool tj_mlaa_skip(void);",
@@ -300,7 +310,7 @@ def patch_hook_site(data, address, anchor, before, marker, lines):
 # job+0x28). The hook runs before the game measures, fits, centres and draws
 # the string. Site shape: (function, anchor, before?, marker, lines).
 PROMPT_TEXT_SITE = (
-    "00198590", b"ctx->gpr[0] = vm_read32(ctx->gpr[4] + 0xC);", True,
+    _H["prompt_text"], b"ctx->gpr[0] = vm_read32(ctx->gpr[4] + 0xC);", True,
     "tj-prompt-text", (
         "        { extern void tj_prompt_rewrite_job(uint32_t);",
         "          tj_prompt_rewrite_job((uint32_t)ctx->gpr[4]); }",
@@ -323,14 +333,15 @@ def patch_prompt_text_file(path):
 # Text worker lost wake-up (src/tj_font_queue.cpp). After PFontThread's loop
 # (func_001C0540) sets busy = 0, draw any request queued in the meantime
 # instead of sleeping on it (map labels kept stale text).
+_FONT_DRAW_LABEL = _H["font_queue_draw_label"]
 FONT_QUEUE_SITE = (
-    "001C0540", b"vm_write32(ctx->gpr[30] + 0x790, ctx->gpr[31]);", False,
+    _H["font_queue"], b"vm_write32(ctx->gpr[30] + 0x790, ctx->gpr[31]);", False,
     "tj-font-requeue", (
         "        { extern int tj_font_requests_pending(uint32_t);",
         "          if (tj_font_requests_pending((uint32_t)ctx->gpr[30])) {",
         "              vm_write32(ctx->gpr[30] + 0x790, 1);",
         "              ctx->gpr[3] = ctx->gpr[30];",
-        "              goto loc_001C05C4; } }",
+        "              goto %s; } }" % _FONT_DRAW_LABEL,
     ))
 FONT_QUEUE_MARK = FONT_QUEUE_SITE[3]
 # Safety net for the producer's own window (it reads busy before it marks the
@@ -338,7 +349,7 @@ FONT_QUEUE_MARK = FONT_QUEUE_SITE[3]
 # forever. On timeout the result is the cleared pattern (0), so the worker
 # scans its slots once and goes back to sleep.
 FONT_QUEUE_POLL_SITE = (
-    "001C0540", b"ctx->gpr[11] = (int64_t)(int32_t)(0x55);", True,
+    _H["font_queue"], b"ctx->gpr[11] = (int64_t)(int32_t)(0x55);", True,
     "tj-font-poll", (
         "        ctx->gpr[7] = 20000;",
     ))
@@ -431,20 +442,21 @@ def patch_file(path):
                     raise RuntimeError("unexpected main-menu input-poll shape")
                 del block[at:at + 3]
 
-            seams = [n for n in range(len(block) - 1)
-                     if block[n].strip() == MAIN_MENU_GATE_BRANCH and
-                     block[n + 1].strip() == MAIN_MENU_GATE_NEXT]
-            if len(seams) != 1:
-                print("WARNING: main-menu ready seam in %s: %d" %
-                      (path, len(seams)), file=sys.stderr)
-            else:
-                at = seams[0] + 1
-                block[at:at] = [
-                    "        " + MAIN_MENU_GATE_MARK + "\n",
-                    "        " + MAIN_MENU_GATE_DECL + "\n",
-                    "        " + MAIN_MENU_GATE_CALL + "\n",
-                ]
-                patched.add(MAIN_MENU_GATE_KEY)
+            if MAIN_MENU_GATE_BRANCH is not None:
+                seams = [n for n in range(len(block) - 1)
+                         if block[n].strip() == MAIN_MENU_GATE_BRANCH and
+                         block[n + 1].strip() == MAIN_MENU_GATE_NEXT]
+                if len(seams) != 1:
+                    print("WARNING: main-menu ready seam in %s: %d" %
+                          (path, len(seams)), file=sys.stderr)
+                else:
+                    at = seams[0] + 1
+                    block[at:at] = [
+                        "        " + MAIN_MENU_GATE_MARK + "\n",
+                        "        " + MAIN_MENU_GATE_DECL + "\n",
+                        "        " + MAIN_MENU_GATE_CALL + "\n",
+                    ]
+                    patched.add(MAIN_MENU_GATE_KEY)
         elif address == SCENE_STATE_ADDR:
             if any(SCENE_STATE_MARK in line for line in block):
                 patched.add(address)
@@ -524,13 +536,13 @@ def patch_file(path):
                     at = seams[0]
                     block[at:at + 1] = [
                         "        " + TASK_SIGNAL_MARK + "\n",
-                        "        ctx->lr = 0x0025CAE4;\n",
+                        "        ctx->lr = 0x%s;\n" % TASK_SIGNAL_LR,
                         "        extern bool tj_consume_spu_task_signal_substitution(uint32_t, uint32_t);\n",
                         "        if (tj_consume_spu_task_signal_substitution(\n",
                         "                (uint32_t)ctx->gpr[3], (uint32_t)ctx->gpr[4])) {\n",
                         "            ctx->gpr[3] = (int64_t)(int32_t)(0);\n",
                         "        } else {\n",
-                        "            func_0025EA20(ctx); DRAIN_TRAMPOLINE(ctx);\n",
+                        "            func_%s(ctx); DRAIN_TRAMPOLINE(ctx);\n" % TASK_SIGNAL_CALLEE,
                         "        }\n",
                     ]
                     patched.add(address)
@@ -585,11 +597,11 @@ def patch_file(path):
             entry_seams = [n for n, line in enumerate(block)
                            if line.strip() == COMPLETION_WAIT_ENTRY_AFTER]
             current_trace = any(
-                block[n].strip() == "if (((ctx->cr >> 0) & 2)) goto loc_0025CA70;" and
-                block[n + 1].strip() == "goto loc_0025CA88;"
+                block[n].strip() == WAIT_LOOP_BRANCH and
+                block[n + 1].strip() == WAIT_EXIT_GOTO
                 for n in range(len(block) - 1)) and \
                 sum(line.strip() == trace_jump for line in block) == 1 and \
-                sum(line.strip() == "goto loc_0025CA88;" for line in block) == 2
+                sum(line.strip() == WAIT_EXIT_GOTO for line in block) == 2
             marker_sites = [n for n, line in enumerate(block)
                             if COMPLETION_WAIT_MARK in line]
             current_lifecycle = False
@@ -625,7 +637,8 @@ def patch_file(path):
                     ] and
                     len(exit_sites) == 1 and exit_sites[0] + 1 < len(block) and
                     block[exit_sites[0] + 1].strip() == COMPLETION_WAIT_LIFECYCLE_END and
-                    [entry.strip() for entry in block[marker_at + 7:marker_at + 12]] ==
+                    [entry.strip() for entry in
+                     block[marker_at + 7:marker_at + 7 + len(COMPLETION_WAIT_PROLOGUE)]] ==
                         COMPLETION_WAIT_PROLOGUE)
             if len(marker_sites) == 1 and current_trace and current_lifecycle:
                 patched.add(address)
@@ -672,11 +685,11 @@ def patch_file(path):
                                  "tj_completion_wait_active = tj_completion_wait_trace;",
                                  "if (tj_completion_wait_active) tj_spu_completion_wait_trace_record(ctx, (uint32_t)ctx->gpr[31], (uint32_t)ctx->gpr[29], 1);",
                              )]
-                    old_loop_branch = "if (((ctx->cr >> 0) & 2)) goto loc_0025CA70;"
+                    old_loop_branch = WAIT_LOOP_BRANCH
                     old_loop_at = next(n for n, line in enumerate(block)
                                        if line.strip() == old_loop_branch)
                     while (old_loop_at + 1 < len(block) and
-                           block[old_loop_at + 1].strip() == "goto loc_0025CA88;"):
+                           block[old_loop_at + 1].strip() == WAIT_EXIT_GOTO):
                         del block[old_loop_at + 1]
                 prologue_tail_sites = [n for n, line in enumerate(block)
                                        if line.strip() == COMPLETION_WAIT_PROLOGUE[-1]]
@@ -743,7 +756,7 @@ def patch_file(path):
                         continue
                     exit_at = exit_seams[0]
                     block[exit_at:exit_at] = [
-                        "        goto loc_0025CA88;\n",
+                        "        " + WAIT_EXIT_GOTO + "\n",
                         "loc_tj_completion_wait_trace:\n",
                         "        tj_spu_completion_wait_trace_record(ctx, (uint32_t)ctx->gpr[31], (uint32_t)ctx->gpr[0], 0);\n",
                         "loc_tj_completion_wait_trace_loop:\n",
@@ -751,7 +764,7 @@ def patch_file(path):
                         "        tj_spu_completion_wait_trace_record(ctx, (uint32_t)ctx->gpr[31], (uint32_t)ctx->gpr[29], 1);\n",
                         "        { int64_t a = (int32_t)ctx->gpr[29]; int64_t b = (int64_t)0; uint32_t cr_val = (a < b) ? 8 : (a > b) ? 4 : 2; ctx->cr = (ctx->cr & ~(0xFu << 0)) | (cr_val << 0); }\n",
                         "        if (((ctx->cr >> 0) & 2)) goto loc_tj_completion_wait_trace_loop;\n",
-                        "        goto loc_0025CA88;\n",
+                        "        " + WAIT_EXIT_GOTO + "\n",
                     ]
                     exit_at = next(n for n, line in enumerate(block)
                                    if line.strip() == COMPLETION_WAIT_EXIT_LABEL)
@@ -868,8 +881,10 @@ def main():
             done.add(FONT_QUEUE_MARK)
     want = set(CRT_SKIPS) | set(HEAP_PATCHES) | set(VRFIZ_PATCHES) | set(GEOMETRY_PRODUCER_SITES) | {TASK_WAKE_ADDR, TASK_SIGNAL_ADDR, COMPLETION_WAIT_ADDR, SCENE_STATE_ADDR,
         FADE_STATE_ADDR, NO_MEDIA_COMPLETE_ADDR, TITLE_STATE_ADDR,
-        TITLE_GATE_SCENE_KEY, TITLE_GATE_INPUT_KEY, MAIN_MENU_GATE_KEY, MLAA_SKIP_ADDR,
+        TITLE_GATE_SCENE_KEY, TITLE_GATE_INPUT_KEY, MLAA_SKIP_ADDR,
         PROMPT_TEXT_MARK, FONT_QUEUE_MARK}
+    if MAIN_MENU_GATE_BRANCH is not None:
+        want.add(MAIN_MENU_GATE_KEY)
     print("post_lift: %d/%d patches; vector-minmax-be %d patches" %
           (len(done), len(want), vector_minmax_changed))
     print("post_lift: vector-compare-record %d patches" % vector_compare_changed)

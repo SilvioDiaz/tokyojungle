@@ -4,9 +4,14 @@ rem ==========================================================================
 rem  Tokyo Jungle Recompiled - build automatico
 rem
 rem  Coloque este arquivo numa pasta junto com:
-rem    - a pasta do jogo extraido (com USRDIR e PARAM.SFO dentro)
-rem    - o arquivo UP9000-NPUA80523_00-TOKYOJUNGLE00001.rap
+rem    - a pasta do jogo extraido (com USRDIR e PARAM.SFO dentro), ou
+rem      uma pasta com PS3_GAME (dump de disco / extracao de ISO)
+rem    - o arquivo .rap (obrigatorio para o EBOOT PSN NA
+rem      UP9000-NPUA80523_00-TOKYOJUNGLE00001.rap; o EBOOT do disco
+rem      asiatico BCAS20233 descriptografa sem licenca)
 rem  e de dois cliques. No fim aparece o TokyoJungle.exe nesta pasta.
+rem  Versoes suportadas: NPUA80523 (NA PSN), NPHA80203 (Asia PSN),
+rem  BCAS20233 (Asia disco).
 rem
 rem  Opcoes (repassadas ao scripts\tj_build_all.ps1): -Rebuild, -Game <pasta>,
 rem  -Progress. TJ_NO_PAUSE=1 termina sem "pause" (setup do RecompLauncher).

@@ -34,3 +34,11 @@ Main areas (137 files):
   - fonts, PAMF movies, pad input, and cached hot-path environment lookups;
   - audio: larger shared-mode buffer and MMCSS priority against crackle on alt-tab.
 - **Tests**: native unit tests under `libs/video/tests`, `runtime/*/tests` and `tests/`.
+
+`tj-asia.patch` (applied after the two patches above) extends the `cellFont` system-font
+fallback for the Asian release: `TJ_FONT_FILE` selects a face, and Chinese/Korean faces
+(`msyh.ttc`, `msjh.ttc`, `simsun.ttc`, `simhei.ttf`, `malgun.ttf`) are tried before the
+Latin/Japanese fallbacks. It also lets the VFS map extra `/dev_hdd0/game/<id>` directories onto
+the installed game root (`PS3_HDD_GAME_ALIASES`): the Asian disc (`BCAS20233`) checks its
+game-data directory under the PSN title id `NPHA80203`, so both title ids of the region resolve
+to the extracted folder and the title skips its disc-install flow.

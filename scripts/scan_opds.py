@@ -38,6 +38,8 @@ import sys
 from pathlib import Path
 
 PROJECT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import tj_region  # noqa: E402
 
 
 def read_segment(elf_path: Path, vaddr: int, size: int) -> bytes:
@@ -102,15 +104,24 @@ def scan_opds(seg: bytes, base: int,
 
 def main() -> int:
     p = argparse.ArgumentParser()
-    p.add_argument("--in",  dest="inp",  default=str(PROJECT / "generated/functions_final.json"))
+    p.add_argument("--in",  dest="inp",  default=str(PROJECT / "generated/functions.json"))
     p.add_argument("--out",              default=str(PROJECT / "generated/functions_with_opds.json"))
     p.add_argument("--elf",              default=str(PROJECT / "input/EBOOT.ELF"))
-    p.add_argument("--toc",        type=lambda s: int(s, 0), default=0x00359220)
+    p.add_argument("--region",           help="region key (default: detect from input/EBOOT.ELF)")
+    p.add_argument("--toc",        type=lambda s: int(s, 0), default=None)
     p.add_argument("--code-start", type=lambda s: int(s, 0), default=0x10000)
-    p.add_argument("--code-end",   type=lambda s: int(s, 0), default=0x336268)
+    p.add_argument("--code-end",   type=lambda s: int(s, 0), default=None)
     p.add_argument("--data-start", type=lambda s: int(s, 0), default=0x340000)
-    p.add_argument("--data-size",  type=lambda s: int(s, 0), default=0x8CE208)
+    p.add_argument("--data-size",  type=lambda s: int(s, 0), default=None)
     args = p.parse_args()
+    region = tj_region.select_region(args.region, args.elf)
+    if args.toc is None:
+        args.toc = tj_region.hexv(region["toc"])
+    if args.code_end is None:
+        args.code_end = tj_region.hexv(region["code_end"])
+    if args.data_size is None:
+        # generous upper bound: the data segment's memory size
+        args.data_size = 0x01000000
 
     print(f"Reading data segment 0x{args.data_start:X}..0x{args.data_start + args.data_size:X}")
     seg = read_segment(Path(args.elf), args.data_start, args.data_size)
