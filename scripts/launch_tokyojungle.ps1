@@ -300,7 +300,8 @@ if ($GpuCompletionReuse) {
 }
 $info.EnvironmentVariables['PS3_VFS_ROOT'] = $vfsRoot
 $info.EnvironmentVariables['PS3_HDD_GAME_ROOT'] = $vfsRoot
-$info.EnvironmentVariables['PS3_VFS_READONLY'] = '1'
+# VFS stays writable so the disc-install flow can create/copy game data;
+# set PS3_VFS_READONLY=1 in the environment to force the old read-only VFS.
 $info.EnvironmentVariables['PS3_TITLE'] = 'Tokyo Jungle'
 $info.EnvironmentVariables['PS3_SAVEDATA_ROOT'] = $SaveRoot
 $info.EnvironmentVariables['TJ_GCM_INTERRUPT_WORKER'] = '1'

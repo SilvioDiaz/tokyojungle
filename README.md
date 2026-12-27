@@ -76,6 +76,10 @@ its decrypted contents (the original is kept as `tj.edat.original`).
 Command line (handy for Steam shortcuts): `-play` uses the saved choice, `-2k` forces 2560×1440,
 `-fullscreen` forces full screen.
 
+The launcher leaves the game's VFS **writable by default** (it no longer forces
+`PS3_VFS_READONLY`), so the disc-install flow can create and copy game data instead of failing
+with `EROFS`. Set `PS3_VFS_READONLY=1` in the environment to force the old read-only VFS.
+
 ![Grass at the PS3's 720p (left) and in 2K mode (right)](assets/grass-720p-vs-2k.png)
 
 *Left: the PS3's 720p. Right: 2K mode.*

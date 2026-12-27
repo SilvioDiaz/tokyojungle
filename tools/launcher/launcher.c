@@ -311,7 +311,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show) {
     /* Same environment as launch_tokyojungle.ps1 -Run -Recommended. */
     SetEnvironmentVariableW(L"PS3_VFS_ROOT", game);
     SetEnvironmentVariableW(L"PS3_HDD_GAME_ROOT", game);
-    SetEnvironmentVariableW(L"PS3_VFS_READONLY", L"1");
+    /* VFS stays writable so the disc-install flow (cellGameCreateGameData,
+     * cellFsMkdir / cellFsWrite into /dev_hdd0/game) can run. Set
+     * PS3_VFS_READONLY=1 in the environment to force the old read-only VFS. */
     SetEnvironmentVariableW(L"PS3_TITLE", L"Tokyo Jungle");
     SetEnvironmentVariableW(L"PS3_SAVEDATA_ROOT", saves);
     SetEnvironmentVariableW(L"TJ_SHADER_CACHE_DIR", cache);
